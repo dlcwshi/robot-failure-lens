@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MPL-2.0
+[package]
+name = "robot-failure-lens"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+
+[dependencies]
+anyhow = "1"
+arrow-array = "58"
+parquet = { version = "58", default-features = false, features = ["arrow", "snap", "zstd", "flate2-zlib-rs", "lz4", "brotli"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+mp4parse = "0.17"
