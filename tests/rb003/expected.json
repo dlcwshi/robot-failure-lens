@@ -1,0 +1,578 @@
+{
+  "description": "手算预期。两个启动清单是同一批次的互斥输入，逐个验收。",
+  "complete": {
+    "batch": {
+      "observed_start_count": 4,
+      "start_count": 4,
+      "completed_count": 2,
+      "failed_count": 1,
+      "result_unknown_count": 1,
+      "intervention_count": 1,
+      "intervention_unknown_count": 1,
+      "autonomous_completed_count": 1,
+      "autonomous_completion_rate": 0.25
+    },
+    "runs": [
+      {
+        "run_id": "r01",
+        "run_state": "finished",
+        "result": "completed",
+        "intervention": "none",
+        "failure_stage": "unknown",
+        "evidence_status": "complete"
+      },
+      {
+        "run_id": "r02",
+        "run_state": "finished",
+        "result": "completed",
+        "intervention": "present",
+        "failure_stage": "unknown",
+        "evidence_status": "complete"
+      },
+      {
+        "run_id": "r03",
+        "run_state": "finished",
+        "result": "failed",
+        "intervention": "none",
+        "failure_stage": "transport",
+        "evidence_status": "complete"
+      },
+      {
+        "run_id": "r04",
+        "run_state": "interrupted",
+        "result": "unknown",
+        "intervention": "unknown",
+        "failure_stage": "unknown",
+        "evidence_status": "unavailable"
+      }
+    ],
+    "variants": {
+      "A": {
+        "observed_start_count": 2,
+        "start_count": 2,
+        "completed_count": 1,
+        "failed_count": 1,
+        "result_unknown_count": 0,
+        "intervention_count": 0,
+        "intervention_unknown_count": 0,
+        "autonomous_completed_count": 1,
+        "autonomous_completion_rate": 0.5
+      },
+      "B": {
+        "observed_start_count": 2,
+        "start_count": 2,
+        "completed_count": 1,
+        "failed_count": 0,
+        "result_unknown_count": 1,
+        "intervention_count": 1,
+        "intervention_unknown_count": 1,
+        "autonomous_completed_count": 0,
+        "autonomous_completion_rate": 0
+      }
+    },
+    "comparison": {
+      "status": "comparable",
+      "changed_condition": "close_wait_ms",
+      "A_ms": 200,
+      "B_ms": 1200
+    },
+    "issues": [
+      {
+        "run_id": "r03",
+        "code": "upstream_label_disagrees"
+      },
+      {
+        "run_id": "r04",
+        "code": "evidence_missing"
+      },
+      {
+        "run_id": "r04",
+        "code": "annotation_missing"
+      }
+    ]
+  },
+  "unknown": {
+    "batch": {
+      "observed_start_count": 4,
+      "start_count": null,
+      "completed_count": 2,
+      "failed_count": 1,
+      "result_unknown_count": 1,
+      "intervention_count": 1,
+      "intervention_unknown_count": 1,
+      "autonomous_completed_count": 1,
+      "autonomous_completion_rate": null
+    },
+    "comparison": {
+      "status": "not_comparable",
+      "reason": "denominator_unknown"
+    },
+    "variants": {
+      "A": {
+        "observed_start_count": 2,
+        "start_count": null,
+        "completed_count": 1,
+        "failed_count": 1,
+        "result_unknown_count": 0,
+        "intervention_count": 0,
+        "intervention_unknown_count": 0,
+        "autonomous_completed_count": 1,
+        "autonomous_completion_rate": null
+      },
+      "B": {
+        "observed_start_count": 2,
+        "start_count": null,
+        "completed_count": 1,
+        "failed_count": 0,
+        "result_unknown_count": 1,
+        "intervention_count": 1,
+        "intervention_unknown_count": 1,
+        "autonomous_completed_count": 0,
+        "autonomous_completion_rate": null
+      }
+    }
+  },
+  "variations": [
+    {
+      "case_id": "exact_duplicates",
+      "changes": [
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/-",
+          "copy_from": "/runs/0"
+        },
+        {
+          "file": "annotations.json",
+          "target": "/annotations/-",
+          "copy_from": "/annotations/0"
+        }
+      ],
+      "expected": {
+        "batch": {
+          "observed_start_count": 4,
+          "start_count": 4,
+          "completed_count": 2,
+          "failed_count": 1,
+          "result_unknown_count": 1,
+          "intervention_count": 1,
+          "intervention_unknown_count": 1,
+          "autonomous_completed_count": 1,
+          "autonomous_completion_rate": 0.25
+        },
+        "diagnostics": [
+          {
+            "code": "duplicate_record",
+            "severity": "info",
+            "kind": "launch_manifest",
+            "batch_id": "example-batch",
+            "run_id": "r01",
+            "dropped_count": 1
+          },
+          {
+            "code": "duplicate_record",
+            "severity": "info",
+            "kind": "annotations",
+            "batch_id": "example-batch",
+            "run_id": "r01",
+            "revision": 1,
+            "dropped_count": 1
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "annotation_conflict",
+      "changes": [
+        {
+          "file": "annotations.json",
+          "target": "/annotations/-",
+          "copy_from": "/annotations/0"
+        },
+        {
+          "file": "annotations.json",
+          "target": "/annotations/3/intervention",
+          "value": {
+            "value": "present",
+            "evidence": [
+              {
+                "source": "video_samples",
+                "camera_key": "observation.overhead",
+                "start": 3,
+                "end_exclusive": 5
+              }
+            ],
+            "note": "与原修订同号的另一份记录。"
+          }
+        }
+      ],
+      "expected": {
+        "batch": {
+          "observed_start_count": 4,
+          "start_count": 4,
+          "completed_count": 2,
+          "failed_count": 1,
+          "result_unknown_count": 1,
+          "intervention_count": 1,
+          "intervention_unknown_count": 2,
+          "autonomous_completed_count": 0,
+          "autonomous_completion_rate": 0
+        },
+        "run_id": "r01",
+        "result": "completed",
+        "intervention": "unknown",
+        "issue": "annotation_conflict"
+      }
+    },
+    {
+      "case_id": "wrong_episode_evidence",
+      "changes": [
+        {
+          "file": "annotations.json",
+          "target": "/annotations/1/intervention/evidence/0",
+          "value": {
+            "source": "video_samples",
+            "camera_key": "observation.overhead",
+            "start": 0,
+            "end_exclusive": 3
+          }
+        }
+      ],
+      "expected": {
+        "batch": {
+          "observed_start_count": 4,
+          "start_count": 4,
+          "completed_count": 2,
+          "failed_count": 1,
+          "result_unknown_count": 1,
+          "intervention_count": 0,
+          "intervention_unknown_count": 2,
+          "autonomous_completed_count": 1,
+          "autonomous_completion_rate": 0.25
+        },
+        "run_id": "r02",
+        "result": "completed",
+        "intervention": "unknown",
+        "issue": "evidence_out_of_bounds"
+      }
+    },
+    {
+      "case_id": "coverage_count_mismatch",
+      "changes": [
+        {
+          "file": "launch-complete.json",
+          "target": "/coverage/declared_start_count",
+          "value": 5
+        }
+      ],
+      "expected": {
+        "batch": {
+          "observed_start_count": 4,
+          "start_count": null,
+          "completed_count": 2,
+          "failed_count": 1,
+          "result_unknown_count": 1,
+          "intervention_count": 1,
+          "intervention_unknown_count": 1,
+          "autonomous_completed_count": 1,
+          "autonomous_completion_rate": null
+        },
+        "comparison": {
+          "status": "not_comparable",
+          "reason": "denominator_unknown"
+        },
+        "issue": "coverage_count_mismatch"
+      }
+    },
+    {
+      "case_id": "condition_mismatch",
+      "changes": [
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/1/conditions/calibration_id",
+          "value": "calibration-v2"
+        },
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/3/conditions/calibration_id",
+          "value": "calibration-v2"
+        }
+      ],
+      "expected": {
+        "batch": {
+          "observed_start_count": 4,
+          "start_count": 4,
+          "completed_count": 2,
+          "failed_count": 1,
+          "result_unknown_count": 1,
+          "intervention_count": 1,
+          "intervention_unknown_count": 1,
+          "autonomous_completed_count": 1,
+          "autonomous_completion_rate": 0.25
+        },
+        "comparison": {
+          "status": "not_comparable",
+          "reason": "conditions_differ",
+          "fields": [
+            "calibration_id"
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "launch_conflict",
+      "changes": [
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/-",
+          "copy_from": "/runs/0"
+        },
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/4/conditions/variant",
+          "value": "B"
+        }
+      ],
+      "expected": {
+        "batch": {
+          "observed_start_count": 4,
+          "start_count": 4,
+          "completed_count": 2,
+          "failed_count": 1,
+          "result_unknown_count": 1,
+          "intervention_count": 1,
+          "intervention_unknown_count": 1,
+          "autonomous_completed_count": 1,
+          "autonomous_completion_rate": 0.25
+        },
+        "run_id": "r01",
+        "variant": "unknown",
+        "comparison": {
+          "status": "not_comparable",
+          "reason": "conditions_unknown"
+        },
+        "issue": "launch_conflict",
+        "groups": {
+          "left": {
+            "A": {
+              "observed_start_count": 1,
+              "start_count": null,
+              "completed_count": 0,
+              "failed_count": 1,
+              "result_unknown_count": 0,
+              "intervention_count": 0,
+              "intervention_unknown_count": 0,
+              "autonomous_completed_count": 0,
+              "autonomous_completion_rate": null
+            },
+            "B": {
+              "observed_start_count": 2,
+              "start_count": null,
+              "completed_count": 1,
+              "failed_count": 0,
+              "result_unknown_count": 1,
+              "intervention_count": 1,
+              "intervention_unknown_count": 1,
+              "autonomous_completed_count": 0,
+              "autonomous_completion_rate": null
+            },
+            "unknown": {
+              "observed_start_count": 1,
+              "start_count": null,
+              "completed_count": 1,
+              "failed_count": 0,
+              "result_unknown_count": 0,
+              "intervention_count": 0,
+              "intervention_unknown_count": 0,
+              "autonomous_completed_count": 1,
+              "autonomous_completion_rate": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "launch_conflict_other_position_preserved",
+      "changes": [
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/-",
+          "copy_from": "/runs/0"
+        },
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/4/conditions/variant",
+          "value": "B"
+        },
+        {
+          "file": "launch-complete.json",
+          "target": "/coverage/declared_start_count",
+          "value": 6
+        },
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/-",
+          "value": {
+            "run_id": "r05",
+            "started_at": "2026-12-05T07:04:00Z",
+            "run_state": "interrupted",
+            "conditions": {
+              "task_id": "pick-place-v1",
+              "start_position_id": "right",
+              "controller_version": "controller-v1",
+              "setup_id": "bench-setup-v1",
+              "camera_setup_id": "overhead-v1",
+              "calibration_id": "calibration-v1",
+              "variant": "A",
+              "close_wait_ms": 200
+            },
+            "locate": null,
+            "upstream_label": null
+          }
+        },
+        {
+          "file": "launch-complete.json",
+          "target": "/runs/-",
+          "value": {
+            "run_id": "r06",
+            "started_at": "2026-12-05T07:05:00Z",
+            "run_state": "interrupted",
+            "conditions": {
+              "task_id": "pick-place-v1",
+              "start_position_id": "right",
+              "controller_version": "controller-v1",
+              "setup_id": "bench-setup-v1",
+              "camera_setup_id": "overhead-v1",
+              "calibration_id": "calibration-v1",
+              "variant": "B",
+              "close_wait_ms": 1200
+            },
+            "locate": null,
+            "upstream_label": null
+          }
+        }
+      ],
+      "expected": {
+        "batch": {
+          "observed_start_count": 6,
+          "start_count": 6,
+          "completed_count": 2,
+          "failed_count": 1,
+          "result_unknown_count": 3,
+          "intervention_count": 1,
+          "intervention_unknown_count": 3,
+          "autonomous_completed_count": 1,
+          "autonomous_completion_rate": 0.16666666666666666
+        },
+        "run_id": "r01",
+        "variant": "unknown",
+        "issue": "launch_conflict",
+        "groups": {
+          "left": {
+            "A": {
+              "observed_start_count": 1,
+              "start_count": null,
+              "completed_count": 0,
+              "failed_count": 1,
+              "result_unknown_count": 0,
+              "intervention_count": 0,
+              "intervention_unknown_count": 0,
+              "autonomous_completed_count": 0,
+              "autonomous_completion_rate": null
+            },
+            "B": {
+              "observed_start_count": 2,
+              "start_count": null,
+              "completed_count": 1,
+              "failed_count": 0,
+              "result_unknown_count": 1,
+              "intervention_count": 1,
+              "intervention_unknown_count": 1,
+              "autonomous_completed_count": 0,
+              "autonomous_completion_rate": null
+            },
+            "unknown": {
+              "observed_start_count": 1,
+              "start_count": null,
+              "completed_count": 1,
+              "failed_count": 0,
+              "result_unknown_count": 0,
+              "intervention_count": 0,
+              "intervention_unknown_count": 0,
+              "autonomous_completed_count": 1,
+              "autonomous_completion_rate": null
+            }
+          },
+          "right": {
+            "A": {
+              "observed_start_count": 1,
+              "start_count": 1,
+              "completed_count": 0,
+              "failed_count": 0,
+              "result_unknown_count": 1,
+              "intervention_count": 0,
+              "intervention_unknown_count": 1,
+              "autonomous_completed_count": 0,
+              "autonomous_completion_rate": 0
+            },
+            "B": {
+              "observed_start_count": 1,
+              "start_count": 1,
+              "completed_count": 0,
+              "failed_count": 0,
+              "result_unknown_count": 1,
+              "intervention_count": 0,
+              "intervention_unknown_count": 1,
+              "autonomous_completed_count": 0,
+              "autonomous_completion_rate": 0
+            }
+          }
+        },
+        "comparisons": {
+          "left": {
+            "status": "not_comparable",
+            "reason": "conditions_unknown"
+          },
+          "right": {
+            "status": "comparable",
+            "changed_condition": "close_wait_ms",
+            "A_ms": 200,
+            "B_ms": 1200
+          }
+        }
+      }
+    },
+    {
+      "case_id": "empty_complete",
+      "changes": [
+        {
+          "file": "launch-complete.json",
+          "target": "/coverage/declared_start_count",
+          "value": 0
+        },
+        {
+          "file": "launch-complete.json",
+          "target": "/runs",
+          "value": []
+        },
+        {
+          "file": "annotations.json",
+          "target": "/annotations",
+          "value": []
+        }
+      ],
+      "expected": {
+        "batch": {
+          "observed_start_count": 0,
+          "start_count": 0,
+          "completed_count": 0,
+          "failed_count": 0,
+          "result_unknown_count": 0,
+          "intervention_count": 0,
+          "intervention_unknown_count": 0,
+          "autonomous_completed_count": 0,
+          "autonomous_completion_rate": null
+        }
+      }
+    }
+  ]
+}

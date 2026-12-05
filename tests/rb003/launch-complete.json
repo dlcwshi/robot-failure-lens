@@ -1,0 +1,98 @@
+{
+  "kind": "launch_manifest",
+  "schema_version": 1,
+  "batch_id": "example-batch",
+  "coverage": {
+    "status": "complete",
+    "declared_start_count": 4,
+    "source_ref": "synthetic-launch-ledger/final"
+  },
+  "runs": [
+    {
+      "run_id": "r01",
+      "started_at": "2026-12-05T07:00:00Z",
+      "run_state": "finished",
+      "conditions": {
+        "task_id": "pick-place-v1",
+        "start_position_id": "left",
+        "controller_version": "controller-v1",
+        "setup_id": "bench-setup-v1",
+        "camera_setup_id": "overhead-v1",
+        "calibration_id": "calibration-v1",
+        "variant": "A",
+        "close_wait_ms": 200
+      },
+      "locate": {
+        "dataset_id": "synthetic-grasp-v1",
+        "episode_index": 0,
+        "locate_schema_version": 1
+      },
+      "upstream_label": null
+    },
+    {
+      "run_id": "r02",
+      "started_at": "2026-12-05T07:01:00Z",
+      "run_state": "finished",
+      "conditions": {
+        "task_id": "pick-place-v1",
+        "start_position_id": "left",
+        "controller_version": "controller-v1",
+        "setup_id": "bench-setup-v1",
+        "camera_setup_id": "overhead-v1",
+        "calibration_id": "calibration-v1",
+        "variant": "B",
+        "close_wait_ms": 1200
+      },
+      "locate": {
+        "dataset_id": "synthetic-grasp-v1",
+        "episode_index": 1,
+        "locate_schema_version": 1
+      },
+      "upstream_label": null
+    },
+    {
+      "run_id": "r03",
+      "started_at": "2026-12-05T07:02:00Z",
+      "run_state": "finished",
+      "conditions": {
+        "task_id": "pick-place-v1",
+        "start_position_id": "left",
+        "controller_version": "controller-v1",
+        "setup_id": "bench-setup-v1",
+        "camera_setup_id": "overhead-v1",
+        "calibration_id": "calibration-v1",
+        "variant": "A",
+        "close_wait_ms": 200
+      },
+      "locate": {
+        "dataset_id": "synthetic-grasp-v1",
+        "episode_index": 2,
+        "locate_schema_version": 1
+      },
+      "upstream_label": {
+        "source_ref": "synthetic-collector/r03",
+        "raw": {
+          "success": true
+        },
+        "normalized_result": "completed"
+      }
+    },
+    {
+      "run_id": "r04",
+      "started_at": "2026-12-05T07:03:00Z",
+      "run_state": "interrupted",
+      "conditions": {
+        "task_id": "pick-place-v1",
+        "start_position_id": "left",
+        "controller_version": "controller-v1",
+        "setup_id": "bench-setup-v1",
+        "camera_setup_id": "overhead-v1",
+        "calibration_id": "calibration-v1",
+        "variant": "B",
+        "close_wait_ms": 1200
+      },
+      "locate": null,
+      "upstream_label": null
+    }
+  ]
+}

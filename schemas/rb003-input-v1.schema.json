@@ -1,0 +1,570 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Robot Failure Lens RB-003 100-1",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/launch_manifest"
+    },
+    {
+      "$ref": "#/definitions/annotation_file"
+    }
+  ],
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "uint": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "coverage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "declared_start_count",
+            "source_ref"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "complete"
+            },
+            "declared_start_count": {
+              "$ref": "#/definitions/uint"
+            },
+            "source_ref": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "declared_start_count",
+            "source_ref"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "declared_start_count": {
+              "type": "null"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "conditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "start_position_id",
+        "controller_version",
+        "setup_id",
+        "camera_setup_id",
+        "calibration_id",
+        "variant",
+        "close_wait_ms"
+      ],
+      "properties": {
+        "task_id": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_position_id": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "controller_version": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "setup_id": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "camera_setup_id": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "calibration_id": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "variant": {
+          "enum": [
+            "A",
+            "B",
+            "unknown"
+          ]
+        },
+        "close_wait_ms": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/uint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "locate_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dataset_id",
+        "episode_index",
+        "locate_schema_version"
+      ],
+      "properties": {
+        "dataset_id": {
+          "$ref": "#/definitions/id"
+        },
+        "episode_index": {
+          "$ref": "#/definitions/uint"
+        },
+        "locate_schema_version": {
+          "type": "integer",
+          "const": 1
+        }
+      }
+    },
+    "launch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "started_at",
+        "run_state",
+        "conditions",
+        "locate",
+        "upstream_label"
+      ],
+      "properties": {
+        "run_id": {
+          "$ref": "#/definitions/id"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "Z$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_state": {
+          "enum": [
+            "finished",
+            "interrupted",
+            "in_progress",
+            "unknown"
+          ]
+        },
+        "conditions": {
+          "$ref": "#/definitions/conditions"
+        },
+        "locate": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/locate_ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "upstream_label": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source_ref",
+                "raw",
+                "normalized_result"
+              ],
+              "properties": {
+                "source_ref": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "raw": {},
+                "normalized_result": {
+                  "enum": [
+                    "completed",
+                    "failed",
+                    "unknown"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "launch_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "batch_id",
+        "coverage",
+        "runs"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "launch_manifest"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "batch_id": {
+          "$ref": "#/definitions/id"
+        },
+        "coverage": {
+          "$ref": "#/definitions/coverage"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/launch"
+          }
+        }
+      }
+    },
+    "evidence_ref": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "camera_key",
+            "start",
+            "end_exclusive"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "const": "video_samples"
+            },
+            "camera_key": {
+              "$ref": "#/definitions/id"
+            },
+            "start": {
+              "$ref": "#/definitions/uint"
+            },
+            "end_exclusive": {
+              "$ref": "#/definitions/uint"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "start",
+            "end_exclusive"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "const": "action_file_rows"
+            },
+            "start": {
+              "$ref": "#/definitions/uint"
+            },
+            "end_exclusive": {
+              "$ref": "#/definitions/uint"
+            }
+          }
+        }
+      ]
+    },
+    "annotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "revision",
+        "annotator_id",
+        "annotated_at",
+        "result",
+        "intervention",
+        "failure_stage"
+      ],
+      "properties": {
+        "run_id": {
+          "$ref": "#/definitions/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "annotator_id": {
+          "$ref": "#/definitions/id"
+        },
+        "annotated_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "evidence",
+            "note"
+          ],
+          "properties": {
+            "value": {
+              "enum": [
+                "completed",
+                "failed",
+                "unknown"
+              ]
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/evidence_ref"
+              }
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "value": {
+                "const": "unknown"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "minItems": 1,
+                "type": "array"
+              }
+            }
+          }
+        },
+        "intervention": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "evidence",
+            "note"
+          ],
+          "properties": {
+            "value": {
+              "enum": [
+                "none",
+                "present",
+                "unknown"
+              ]
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/evidence_ref"
+              }
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "value": {
+                "const": "unknown"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "minItems": 1,
+                "type": "array"
+              }
+            }
+          }
+        },
+        "failure_stage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "evidence",
+            "note"
+          ],
+          "properties": {
+            "value": {
+              "enum": [
+                "approach",
+                "grasp",
+                "lift",
+                "transport",
+                "place",
+                "release",
+                "not_applicable",
+                "unknown"
+              ]
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/evidence_ref"
+              }
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "value": {
+                "const": "unknown"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "minItems": 1,
+                "type": "array"
+              }
+            }
+          }
+        }
+      }
+    },
+    "annotation_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "batch_id",
+        "annotations"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "annotations"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "batch_id": {
+          "$ref": "#/definitions/id"
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/annotation"
+          }
+        }
+      }
+    }
+  }
+}

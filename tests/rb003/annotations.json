@@ -1,0 +1,124 @@
+{
+  "kind": "annotations",
+  "schema_version": 1,
+  "batch_id": "example-batch",
+  "annotations": [
+    {
+      "run_id": "r01",
+      "revision": 1,
+      "annotator_id": "example-reviewer",
+      "annotated_at": "2026-12-05T07:10:00Z",
+      "result": {
+        "value": "completed",
+        "evidence": [
+          {
+            "source": "video_samples",
+            "camera_key": "observation.overhead",
+            "start": 7,
+            "end_exclusive": 10
+          }
+        ],
+        "note": null
+      },
+      "intervention": {
+        "value": "none",
+        "evidence": [
+          {
+            "source": "video_samples",
+            "camera_key": "observation.overhead",
+            "start": 0,
+            "end_exclusive": 10
+          }
+        ],
+        "note": "全段覆盖操作区，无人工接管或接触。"
+      },
+      "failure_stage": {
+        "value": "unknown",
+        "evidence": [],
+        "note": "只核对了结局片段，无法排除中途出现失败后恢复。"
+      }
+    },
+    {
+      "run_id": "r02",
+      "revision": 1,
+      "annotator_id": "example-reviewer",
+      "annotated_at": "2026-12-05T07:11:00Z",
+      "result": {
+        "value": "completed",
+        "evidence": [
+          {
+            "source": "video_samples",
+            "camera_key": "observation.overhead",
+            "start": 17,
+            "end_exclusive": 20
+          }
+        ],
+        "note": null
+      },
+      "intervention": {
+        "value": "present",
+        "evidence": [
+          {
+            "source": "video_samples",
+            "camera_key": "observation.overhead",
+            "start": 13,
+            "end_exclusive": 16
+          }
+        ],
+        "note": "人工扶正物件后恢复。"
+      },
+      "failure_stage": {
+        "value": "unknown",
+        "evidence": [],
+        "note": "只核对了结局片段，无法排除中途出现失败后恢复。"
+      }
+    },
+    {
+      "run_id": "r03",
+      "revision": 1,
+      "annotator_id": "example-reviewer",
+      "annotated_at": "2026-12-05T07:12:00Z",
+      "result": {
+        "value": "failed",
+        "evidence": [
+          {
+            "source": "video_samples",
+            "camera_key": "observation.overhead",
+            "start": 25,
+            "end_exclusive": 30
+          }
+        ],
+        "note": "物件掉落且未进入目标区。"
+      },
+      "intervention": {
+        "value": "none",
+        "evidence": [
+          {
+            "source": "video_samples",
+            "camera_key": "observation.overhead",
+            "start": 20,
+            "end_exclusive": 30
+          }
+        ],
+        "note": null
+      },
+      "failure_stage": {
+        "value": "transport",
+        "evidence": [
+          {
+            "source": "video_samples",
+            "camera_key": "observation.overhead",
+            "start": 25,
+            "end_exclusive": 28
+          },
+          {
+            "source": "action_file_rows",
+            "start": 24,
+            "end_exclusive": 29
+          }
+        ],
+        "note": "画面可见掉落，指令与画面未作跨时钟对齐。"
+      }
+    }
+  ]
+}

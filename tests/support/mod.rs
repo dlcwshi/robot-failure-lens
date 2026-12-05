@@ -19,14 +19,7 @@ pub struct Dataset(pub PathBuf);
 
 impl Dataset {
     pub fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "rb002-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        let dataset = Self(root);
+        let dataset = Self::empty();
         dataset.info("cam.front");
         dataset.episode(0, (0.0, 0.2), None);
         dataset.episode(1, (0.2, 0.2 + 0.1), None);
@@ -37,11 +30,22 @@ impl Dataset {
         dataset
     }
 
+    pub fn empty() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "rb002-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+
     pub fn write(&self, name: &str, bytes: &[u8]) {
         fs::write(self.prepare(name), bytes).unwrap();
     }
 
-    fn prepare(&self, name: &str) -> PathBuf {
+    pub fn prepare(&self, name: &str) -> PathBuf {
         let path = self.0.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         path
@@ -142,7 +146,7 @@ fn action_columns(indices: Vec<Option<i64>>, times: Vec<f32>, id: i64) -> Vec<(S
         .collect()
 }
 
-fn parquet(path: &Path, columns: Vec<(String, ArrayRef)>) {
+pub fn parquet(path: &Path, columns: Vec<(String, ArrayRef)>) {
     let batch = RecordBatch::try_from_iter(columns).unwrap();
     let mut writer =
         ArrowWriter::try_new(File::create(path).unwrap(), batch.schema(), None).unwrap();

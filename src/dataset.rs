@@ -89,8 +89,8 @@ pub struct Location {
     episode_index: u64,
     fps: f64,
     episode_metadata: MetadataLocation,
-    actions: Actions,
-    cameras: Vec<CameraLocation>,
+    pub(crate) actions: Actions,
+    pub(crate) cameras: Vec<CameraLocation>,
     limitations: [&'static str; 3],
 }
 
@@ -101,9 +101,9 @@ struct MetadataLocation {
 }
 
 #[derive(Serialize)]
-struct Actions {
-    file: String,
-    file_rows: Range<u64>,
+pub(crate) struct Actions {
+    pub(crate) file: String,
+    pub(crate) file_rows: Range<u64>,
     dataset_indices: Range<u64>,
     timestamp_seconds: Range<f64>,
     observed_last_timestamp_seconds: f64,
@@ -111,17 +111,17 @@ struct Actions {
 }
 
 #[derive(Serialize)]
-struct CameraLocation {
-    key: String,
-    file: String,
+pub(crate) struct CameraLocation {
+    pub(crate) key: String,
+    pub(crate) file: String,
     nominal_seconds: Range<f64>,
     nominal_time_source: &'static str,
-    verified_container_samples: Range<u64>,
+    pub(crate) verified_container_samples: Range<u64>,
     verified_container_seconds: Range<f64>,
     container_total_samples: u64,
-    container_ticks_per_second: u64,
-    container_ticks_per_sample: u64,
-    container_time_source: &'static str,
+    pub(crate) container_ticks_per_second: u64,
+    pub(crate) container_ticks_per_sample: u64,
+    pub(crate) container_time_source: &'static str,
 }
 
 pub fn locate(root: &Path, id: u64) -> Result<Location> {
