@@ -84,7 +84,7 @@ struct Camera {
 #[derive(Serialize)]
 pub struct Location {
     schema_version: u32,
-    dataset: PathBuf,
+    pub(crate) dataset: PathBuf,
     dataset_version: String,
     episode_index: u64,
     fps: f64,
@@ -125,6 +125,22 @@ pub(crate) struct CameraLocation {
 }
 
 pub fn locate(root: &Path, id: u64) -> Result<Location> {
+    locate_internal(root, id, None)
+}
+
+pub(crate) fn locate_with_actions(
+    root: &Path,
+    id: u64,
+    rows: &mut crate::replay::ActionRows,
+) -> Result<Location> {
+    locate_internal(root, id, Some(rows))
+}
+
+fn locate_internal(
+    root: &Path,
+    id: u64,
+    replay: Option<&mut crate::replay::ActionRows>,
+) -> Result<Location> {
     let root = root.canonicalize().context("open dataset root")?;
     let info: Info = serde_json::from_reader(File::open(file(&root, "meta/info.json")?)?)
         .context("parse meta/info.json")?;
@@ -155,7 +171,7 @@ pub fn locate(root: &Path, id: u64) -> Result<Location> {
     let cameras = cameras(&info)?;
     let episodes = episode_index(&root, &info, &cameras)?;
     let target = &episodes[usize::try_from(id)?];
-    let actions = actions(&root, target, &episodes, info.fps)?;
+    let actions = actions(&root, target, &episodes, info.fps, replay)?;
     let cameras = cameras
         .iter()
         .enumerate()
@@ -279,7 +295,7 @@ fn checked_path(root: &Path, relative: &str, directory: bool) -> Result<PathBuf>
     Ok(path)
 }
 
-fn file(root: &Path, relative: &str) -> Result<PathBuf> {
+pub(crate) fn file(root: &Path, relative: &str) -> Result<PathBuf> {
     checked_path(root, relative, false)
 }
 
@@ -468,9 +484,15 @@ fn grid_frame(seconds: f64, fps: f64, epsilon: f64, field: &str) -> Result<u64> 
     Ok(nearest as u64)
 }
 
-fn actions(root: &Path, target: &Episode, episodes: &[Episode], fps: f64) -> Result<Actions> {
+fn actions(
+    root: &Path,
+    target: &Episode,
+    episodes: &[Episode],
+    fps: f64,
+    mut replay: Option<&mut crate::replay::ActionRows>,
+) -> Result<Actions> {
     let relative = target.shard.path("data", "parquet");
-    let read = || -> Result<Actions> {
+    let mut read = || -> Result<Actions> {
         let path = file(root, &relative)?;
         let mut shard_episodes = episodes
             .iter()
@@ -507,6 +529,16 @@ fn actions(root: &Path, target: &Episode, episodes: &[Episode], fps: f64) -> Res
                         first_time = timestamp;
                     }
                     last_time = timestamp;
+                    if let Some(replay) = replay.as_deref_mut() {
+                        replay.push(
+                            &batch,
+                            row,
+                            stop,
+                            episode.indices.start + frame,
+                            frame,
+                            timestamp,
+                        )?;
+                    }
                 }
                 stop += 1;
                 if frame + 1 == episode.indices.end_exclusive - episode.indices.start {

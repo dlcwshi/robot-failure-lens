@@ -7,7 +7,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    input::{self, Manifest},
+    input::{self, FileIdentity, Manifest},
     json_shape::{self, ShapeError, object_shape},
     model::*,
 };
@@ -23,9 +23,9 @@ object_shape!(DatasetDocument { schema_version: u32, datasets: BTreeMap<Id, Path
 
 pub type Datasets = BTreeMap<Id, PathBuf>;
 
-pub fn datasets(d: &mut Diagnostics<'_>) -> Datasets {
-    let Some(doc) = input::auxiliary::<DatasetDocument>(d) else {
-        return Datasets::new();
+pub fn datasets(d: &mut Diagnostics<'_>) -> (Datasets, Option<FileIdentity>) {
+    let Some((doc, identity)) = input::auxiliary_with_identity::<DatasetDocument>(d) else {
+        return (Datasets::new(), None);
     };
     if doc.schema_version != 1 {
         d.push(
@@ -33,10 +33,11 @@ pub fn datasets(d: &mut Diagnostics<'_>) -> Datasets {
             Some("/schema_version"),
             "expected dataset map version 1",
         );
-        return Datasets::new();
+        return (Datasets::new(), None);
     }
     let base = d.file.parent().unwrap_or_else(|| Path::new("."));
-    doc.datasets
+    let paths = doc
+        .datasets
         .into_iter()
         .filter_map(|(id, path)| {
             if path.as_os_str().is_empty() {
@@ -63,7 +64,8 @@ pub fn datasets(d: &mut Diagnostics<'_>) -> Datasets {
                 }
             }
         })
-        .collect()
+        .collect();
+    (paths, Some(identity))
 }
 
 #[derive(Deserialize)]

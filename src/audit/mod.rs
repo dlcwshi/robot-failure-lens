@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::dataset::Location;
 use evidence::{Effective, ReviewContext};
-use input::{Annotations, Manifest};
+use input::{Annotations, FileIdentity, Manifest};
 use model::*;
 
 #[derive(Serialize)]
@@ -34,6 +34,14 @@ struct Inputs<'a> {
     annotations: &'a Path,
     datasets: &'a Path,
     reviews: Option<&'a Path>,
+    identities: InputIdentities,
+}
+
+#[derive(Serialize)]
+struct InputIdentities {
+    launch_manifest: Option<FileIdentity>,
+    annotations: Option<FileIdentity>,
+    datasets: Option<FileIdentity>,
 }
 
 #[derive(Serialize)]
@@ -64,7 +72,8 @@ pub fn run<'a>(
 ) -> Report<'a> {
     let mut issues = Vec::new();
     let manifest = Manifest::load(launch_file, &mut issues);
-    let annotations = Annotations::load(annotation_file, &manifest, &mut issues);
+    let (annotations, annotation_identity) =
+        Annotations::load(annotation_file, &manifest, &mut issues);
     let batch = manifest.batch_id.as_ref();
     let mut diagnostics = Diagnostics {
         file: dataset_file,
@@ -72,7 +81,7 @@ pub fn run<'a>(
         run_id: None,
         issues: &mut issues,
     };
-    let datasets = evidence::datasets(&mut diagnostics);
+    let (datasets, dataset_identity) = evidence::datasets(&mut diagnostics);
     let reviews = review_file
         .map(|file| {
             evidence::reviews(
@@ -184,6 +193,11 @@ pub fn run<'a>(
             annotations: annotation_file,
             datasets: dataset_file,
             reviews: review_file,
+            identities: InputIdentities {
+                launch_manifest: manifest.identity,
+                annotations: annotation_identity,
+                datasets: dataset_identity,
+            },
         },
         batch: batch_counts,
         runs,

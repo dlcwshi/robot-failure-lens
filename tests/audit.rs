@@ -4,6 +4,8 @@ mod rb003;
 mod support;
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::fs;
 use std::process::Command;
 use support::Dataset;
 
@@ -97,6 +99,38 @@ fn subset(actual: &Value, expected: &Value) {
     } else {
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn input_identities_follow_the_bytes_passed_to_audit() {
+    let data = rb003::dataset();
+    let (manifest, _, annotations, _) = rb003::examples();
+    let report = run_report(&data, &manifest, &annotations, None);
+    let identity = |file| {
+        let bytes = fs::read(data.0.join(file)).unwrap();
+        json!({"size_bytes": bytes.len(), "sha256": format!("{:x}", Sha256::digest(bytes))})
+    };
+    for (key, file) in [
+        ("launch_manifest", "launches.json"),
+        ("annotations", "annotations.json"),
+        ("datasets", "datasets.json"),
+    ] {
+        assert_eq!(report["inputs"]["identities"][key], identity(file));
+    }
+
+    let mut same_document = fs::read(data.0.join("annotations.json")).unwrap();
+    same_document.push(b'\n');
+    data.write("annotations.json", &same_document);
+    let reformatted = invoke(&data, false);
+    assert_eq!(reformatted["runs"], report["runs"]);
+    assert_eq!(
+        reformatted["inputs"]["identities"]["annotations"],
+        identity("annotations.json")
+    );
+    assert_ne!(reformatted["inputs"], report["inputs"]);
+
+    data.write("annotations.json", b"{");
+    assert!(invoke(&data, false)["inputs"]["identities"]["annotations"].is_null());
 }
 
 #[test]

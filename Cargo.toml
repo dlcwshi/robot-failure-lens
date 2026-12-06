@@ -13,3 +13,4 @@ parquet = { version = "58", default-features = false, features = ["arrow", "snap
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 mp4parse = "0.17"
+sha2 = "0.10.9"

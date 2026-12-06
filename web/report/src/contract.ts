@@ -26,6 +26,15 @@ namespace AuditReport {
       return Object.fromEntries(parsed) as { [K in keyof T]: ReturnType<T[K]> };
     };
   }
+  function closed<T extends Fields>(fields: T): Read<{ [K in keyof T]: ReturnType<T[K]> }> {
+    const read = record(fields);
+    return (input, path) => {
+      if (Object.keys(object(input, path)).some(key => !Object.hasOwn(fields, key))) {
+        return invalid(path, "仅含契约字段的对象");
+      }
+      return read(input, path);
+    };
+  }
 
   function array<T>(read: Read<T>): Read<T[]> {
     return (input, path) => Array.isArray(input)
@@ -124,6 +133,7 @@ namespace AuditReport {
       key: id, file: text, nominal_seconds: seconds, nominal_time_source: text,
       verified_container_samples: span, verified_container_seconds: seconds,
       container_time_source: text,
+      container_total_samples: uint, container_ticks_per_second: uint, container_ticks_per_sample: uint,
     })),
     limitations: array(text),
   });
@@ -149,9 +159,15 @@ namespace AuditReport {
     kind: optional(nullable(text), null), revision: optional(nullable(uint), null),
     dropped_count: optional(nullable(uint), null), detail: text,
   });
+  const identity = record({ size_bytes: uint, sha256(input, path) {
+    const digest = text(input, path);
+    return /^[0-9a-f]{64}$/.test(digest) ? digest : invalid(path, "SHA-256 小写十六进制值");
+  } });
+  const identities = record({ launch_manifest: nullable(identity), annotations: nullable(identity), datasets: nullable(identity) });
   const report = record({
     kind: oneOf("audit_report"), schema_version: v1, batch_id: nullable(id),
-    inputs: record({ launch_manifest: text, annotations: text, datasets: text, reviews: nullable(text) }),
+    inputs: record({ launch_manifest: text, annotations: text, datasets: text, reviews: nullable(text),
+      identities: optional(nullable(identities), null) }),
     batch: counts, runs: array(run), groups: array(group), comparisons: array(comparison), issues: array(issue),
   });
 
@@ -163,7 +179,122 @@ namespace AuditReport {
   export type Run = ReturnType<typeof run>;
   export type Issue = ReturnType<typeof issue>;
   export type Evidence = ReturnType<typeof evidence>;
+  export type Location = ReturnType<typeof location>;
+  export type Camera = Location["cameras"][number];
   export type Report = ReturnType<typeof report>;
+
+  const replay = record({
+    kind: oneOf("replay_bundle"), schema_version: v1, location,
+    action_time_source: text,
+    actions: record({ dimensions: uint, rows: array(record({
+      file_row: uint, dataset_index: uint, frame_index: uint,
+      timestamp_seconds: number, values: array(number),
+    })) }),
+    media: array(record({ camera_key: id, file: text, size_bytes: uint, sha256: text })),
+  });
+  export type Replay = ReturnType<typeof replay>;
+  export type MediaIdentity = Replay["media"][number];
+  export type FileIdentity = ReturnType<typeof identity>;
+
+  const annotationReference: Read<ReturnType<typeof videoReference> | ReturnType<typeof actionReference>> =
+    (input, path) => object(input, path).source === "video_samples"
+      ? closed({ source: oneOf("video_samples"), camera_key: id, start: uint, end_exclusive: uint })(input, path)
+      : closed({ source: oneOf("action_file_rows"), start: uint, end_exclusive: uint })(input, path);
+  function annotationJudgment<T>(value: Read<T>) {
+    const read = closed({ value, evidence: array(annotationReference), note: nullable(text) });
+    return (input: unknown, path: string) => {
+      const judgment = read(input, path);
+      if ((judgment.value !== "unknown" && !judgment.evidence.length)
+        || (judgment.note !== null && !judgment.note.trim())) {
+        return invalid(path, "含必要证据及有效备注的标注");
+      }
+      return judgment;
+    };
+  }
+  const annotation = closed({
+    run_id: id, revision(input, path) {
+      const revision = uint(input, path);
+      return revision > 0 ? revision : invalid(path, "正整数");
+    },
+    annotator_id: id, annotated_at(input, path) {
+      const value = text(input, path);
+      return value.endsWith("Z") && Number.isFinite(Date.parse(value)) ? value : invalid(path, "UTC 时间");
+    },
+    result: annotationJudgment(result),
+    intervention: annotationJudgment(intervention),
+    failure_stage: annotationJudgment(failureStage),
+  });
+  const annotations = closed({
+    kind: oneOf("annotations"), schema_version: v1, batch_id: id, annotations: array(annotation),
+  });
+  export type Annotation = ReturnType<typeof annotation>;
+  export type Annotations = ReturnType<typeof annotations>;
+  export type AnnotationRef = ReturnType<typeof annotationReference>;
+
+  export function parseAnnotations(source: string): Annotations {
+    let input: unknown;
+    try {
+      input = JSON.parse(source);
+    } catch {
+      throw new Error("原标注 JSON 无效。");
+    }
+    return annotations(input, "原标注");
+  }
+
+  export async function sha256(bytes: BufferSource): Promise<string> {
+    if (!globalThis.crypto?.subtle) throw new Error("当前浏览器环境无法校验 SHA-256。");
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+  }
+
+  export function parseReplay(source: string, expected: Location): Replay {
+    let input: unknown;
+    try {
+      input = JSON.parse(source.replace(/^\uFEFF/, ""));
+    } catch {
+      throw new Error("回放文件 JSON 无效。");
+    }
+    const root = object(input, "回放文件");
+    if (root.kind !== "replay_bundle" || root.schema_version !== 1) {
+      throw new Error("需要 Rust replay 导出的 v1 回放文件。");
+    }
+    const bundle = replay(root, "回放文件");
+    // Both location objects have already been projected using the same fields.
+    if (JSON.stringify(bundle.location) !== JSON.stringify(expected)) {
+      throw new Error("回放文件与当前运行的定位不一致。请选择该数据集与 Episode 对应的导出文件。");
+    }
+    const { rows, dimensions } = bundle.actions;
+    const action = expected.actions;
+    const length = action.file_rows.end_exclusive - action.file_rows.start;
+    if (!rows.length || dimensions === 0 || length !== rows.length
+      || action.dataset_indices.end_exclusive - action.dataset_indices.start !== length
+      || rows[0]?.timestamp_seconds !== action.timestamp_seconds.start
+      || rows.at(-1)?.timestamp_seconds !== action.observed_last_timestamp_seconds) {
+      throw new Error("回放动作数量或首末时间与定位不一致。");
+    }
+    let previous = -1;
+    for (const [i, row] of rows.entries()) {
+      if (row.frame_index !== i || row.file_row !== action.file_rows.start + i
+        || row.dataset_index !== action.dataset_indices.start + i || row.timestamp_seconds < 0
+        || row.timestamp_seconds <= previous || row.values.length !== dimensions) {
+        throw new Error(`回放动作行 ${i} 的索引、时间或分量不一致。`);
+      }
+      previous = row.timestamp_seconds;
+    }
+    if (bundle.media.length !== expected.cameras.length) throw new Error("回放文件的相机数量不符。");
+    for (const camera of expected.cameras) {
+      const sample = camera.verified_container_samples;
+      const media = bundle.media.filter(item => item.camera_key === camera.key);
+      const identity = media[0];
+      if (media.length !== 1 || !identity || identity.file !== camera.file || !identity.size_bytes
+        || !/^[0-9a-f]{64}$/.test(identity.sha256) || sample.end_exclusive - sample.start !== length
+        || sample.end_exclusive > camera.container_total_samples
+        || !camera.container_ticks_per_second || !camera.container_ticks_per_sample) {
+        throw new Error(`相机 ${camera.key} 的回放范围或文件校验信息无效。`);
+      }
+    }
+    return bundle;
+  }
 
   export function parse(source: string): Report {
     let input: unknown;

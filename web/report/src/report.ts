@@ -214,12 +214,23 @@ declare const bundledAuditReport: string | null;
 
   function decision(
     title: string, value: string, item: { evidence: AuditReport.Evidence[]; note: string | null; review_source: string | null },
+    run: AuditReport.Run,
   ): HTMLElement {
     const card = el("div", "decision");
     card.append(el("h4", "", `${title} · ${value}`));
     if (item.note !== null) card.append(el("p", "", item.note));
     if (item.review_source !== null) card.append(el("p", "meta", `复核来源 · ${item.review_source}`));
-    if (item.evidence.length) card.append(...item.evidence.map(clips));
+    if (item.evidence.length) {
+      for (const evidence of item.evidence) {
+        const detail = clips(evidence);
+        if (ReplayPanel.canOpen(run, evidence)) {
+          const open = button("定位此片段", () => ReplayPanel.open(run, evidence));
+          open.setAttribute("aria-controls", "replay-panel");
+          detail.append(open);
+        }
+        card.append(detail);
+      }
+    }
     else card.append(el("p", "meta", "没有证据引用。"));
     return card;
   }
@@ -300,10 +311,18 @@ declare const bundledAuditReport: string | null;
       ["证据复核来源", row.evidence_review_source], ["标注修订", row.annotation_revision],
       ["绑定的数据集", row.locate?.dataset_id ?? null], ["绑定的 Episode", row.locate?.episode_index ?? null],
     ]));
+    if (ReplayPanel.canOpen(row)) {
+      const open = button("查看视频与动作", () => ReplayPanel.open(row));
+      open.setAttribute("aria-controls", "replay-panel");
+      body.append(open);
+    }
+    const edit = button("编辑人工标注", () => AnnotationPanel.open(row));
+    edit.setAttribute("aria-controls", "annotation-panel");
+    body.append(edit);
     body.append(
-      decision("任务结果", resultLabel[row.result.value], row.result),
-      decision("人工介入", interventionLabel[row.intervention.value], row.intervention),
-      decision("失败环节", stageLabel[row.failure_stage.value], row.failure_stage),
+      decision("任务结果", resultLabel[row.result.value], row.result, row),
+      decision("人工介入", interventionLabel[row.intervention.value], row.intervention, row),
+      decision("失败环节", stageLabel[row.failure_stage.value], row.failure_stage, row),
       locateDetails(row),
     );
     if (row.upstream_label !== null || row.annotation_sources.length) {
@@ -354,6 +373,8 @@ declare const bundledAuditReport: string | null;
   function resetReport(): number {
     const token = ++generation;
     current = null;
+    ReplayPanel.reset();
+    AnnotationPanel.setReport(null);
     view.hidden = true;
     activeGroup = null;
     filter.value = "all";
@@ -366,14 +387,13 @@ declare const bundledAuditReport: string | null;
     return token;
   }
 
-  function failLoad(problem: unknown): void {
-    status.hidden = true;
+  function failLoad(problem: unknown, preserveReport = false): void {
+    if (!preserveReport) status.hidden = true;
     error.textContent = problem instanceof Error ? problem.message : "无法读取报告。";
     error.hidden = false;
   }
 
-  function load(text: string, label: string): void {
-    const report = AuditReport.parse(text);
+  function load(report: AuditReport.Report, label: string): void {
     const issuesByRun = new Map(report.runs.map(row => [row.run_id, [] as AuditReport.Issue[]]));
     const outside: AuditReport.Issue[] = [];
     for (const issue of report.issues) {
@@ -382,6 +402,7 @@ declare const bundledAuditReport: string | null;
       else outside.push(issue);
     }
     current = { report, issuesByRun };
+    AnnotationPanel.setReport(report);
     renderBatch(report);
     renderGroups(report);
     renderRuns();
@@ -394,9 +415,20 @@ declare const bundledAuditReport: string | null;
     view.hidden = false;
   }
 
+  function replaceReport(text: string, label: string): void {
+    const parsed = AuditReport.parse(text);
+    const awaiting = AnnotationPanel.hasPending();
+    if (!AnnotationPanel.canReplace(parsed)) {
+      throw new Error("新文件与当前导出的标注或批次不匹配，或仍有未导出修改。当前报告和草稿已保留。");
+    }
+    resetReport();
+    load(parsed, awaiting ? `${label} · 已打开重算报告` : label);
+  }
+
   async function readFile(file: File): Promise<void> {
-    const token = resetReport();
-    status.textContent = `正在读取 ${file.name}`;
+    const preserve = AnnotationPanel.hasPending();
+    const token = preserve ? ++generation : resetReport();
+    if (!preserve) status.textContent = `正在读取 ${file.name}`;
     try {
       const bytes = await file.arrayBuffer();
       let content: string;
@@ -405,11 +437,11 @@ declare const bundledAuditReport: string | null;
       } catch {
         throw new Error("文件不是有效的 UTF-8 文本。");
       }
-      if (token === generation) load(content, `当前报告 · ${file.name}`);
+      if (token === generation) replaceReport(content, `当前报告 · ${file.name}`);
     } catch (e) {
       if (token === generation) {
-        resetReport();
-        failLoad(e);
+        if (!preserve) resetReport();
+        failLoad(e, preserve);
       }
     }
   }
@@ -417,12 +449,13 @@ declare const bundledAuditReport: string | null;
   const included = typeof bundledAuditReport === "string" ? bundledAuditReport : null;
   function showSample(): void {
     if (included === null) return;
-    resetReport();
+    ++generation;
+    const preserve = AnnotationPanel.hasPending();
     try {
-      load(included, "当前报告 · 内置样例");
+      replaceReport(included, "当前报告 · 内置样例");
     } catch (e) {
-      resetReport();
-      failLoad(e);
+      if (!preserve) resetReport();
+      failLoad(e, preserve);
     }
   }
 

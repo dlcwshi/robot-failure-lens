@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; media-src blob:; base-uri 'none'; form-action 'none'">
   <title>机器人运行报告</title>
   <link rel="stylesheet" href="report.css">
   <script defer src="sample.js"></script>
@@ -37,11 +37,14 @@
           <span id="batch-id" class="scope"></span>
         </div>
         <div id="batch-metrics" class="metrics"></div>
+        <p id="annotation-pending" class="message annotation-pending" role="status" hidden></p>
       </section>
       <section class="section" aria-labelledby="groups-heading">
         <div class="section-heading"><h2 id="groups-heading">分组与 A/B 比较</h2></div>
         <div id="groups"></div>
       </section>
+      <section id="replay-panel" class="section replay-panel" aria-label="视频与动作" hidden></section>
+      <section id="annotation-panel" class="section annotation-panel" aria-label="人工标注" hidden></section>
       <section class="section" aria-labelledby="runs-heading">
         <div class="section-heading"><h2 id="runs-heading" tabindex="-1">运行清单</h2></div>
         <div class="toolbar" aria-label="筛查运行">

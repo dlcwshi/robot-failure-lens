@@ -3,6 +3,7 @@ mod audit;
 mod dataset;
 mod media;
 mod parquet_io;
+mod replay;
 
 use std::{
     env,
@@ -13,7 +14,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 
-const USAGE: &str = "Usage: robot-failure-lens locate DATASET_DIR EPISODE\n       robot-failure-lens audit MANIFEST ANNOTATIONS DATASETS [EVIDENCE_REVIEWS]";
+const USAGE: &str = "Usage: robot-failure-lens locate DATASET_DIR EPISODE\n       robot-failure-lens audit MANIFEST ANNOTATIONS DATASETS [EVIDENCE_REVIEWS]\n       robot-failure-lens replay DATASET_DIR EPISODE";
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -30,12 +31,20 @@ fn run() -> Result<()> {
         );
         return print_json(&report);
     }
-    ensure!(args.len() == 3 && args[0] == "locate", "{USAGE}");
+    ensure!(
+        args.len() == 3 && (args[0] == "locate" || args[0] == "replay"),
+        "{USAGE}"
+    );
     let episode = args[2]
         .to_str()
         .and_then(|arg| arg.parse::<u64>().ok())
         .context("EPISODE must be a nonnegative integer")?;
     let path = Path::new(&args[1]);
+    if args[0] == "replay" {
+        let bundle = replay::export(path, episode)
+            .with_context(|| format!("dataset {}, episode {episode}", path.display()))?;
+        return print_json(&bundle);
+    }
     let result = dataset::locate(path, episode)
         .with_context(|| format!("dataset {}, episode {episode}", path.display()))?;
     print_json(&result)

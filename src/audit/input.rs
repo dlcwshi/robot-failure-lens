@@ -6,11 +6,13 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
+use serde::Serialize;
 use serde::{
     Deserialize, Deserializer,
     de::{DeserializeOwned, MapAccess, SeqAccess, Visitor},
 };
 use serde_json::{Map, Number, Value};
+use sha2::{Digest, Sha256};
 
 use super::json_shape::{self, JsonShape, ShapeError};
 use super::model::*;
@@ -103,11 +105,23 @@ fn simple(value: Value) -> Json {
     }
 }
 
-fn read_json(d: &mut Diagnostics<'_>) -> Option<Json> {
-    let doc = match fs::read(d.file)
+#[derive(Serialize)]
+pub(super) struct FileIdentity {
+    size_bytes: usize,
+    sha256: String,
+}
+
+fn read_json(d: &mut Diagnostics<'_>) -> Option<(Json, FileIdentity)> {
+    let (doc, identity) = match fs::read(d.file)
         .map_err(anyhow::Error::from)
-        .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).map_err(Into::into))
-    {
+        .and_then(|bytes| {
+            let doc = serde_json::from_slice::<Json>(&bytes)?;
+            let identity = FileIdentity {
+                size_bytes: bytes.len(),
+                sha256: format!("{:x}", Sha256::digest(&bytes)),
+            };
+            Ok((doc, identity))
+        }) {
         Ok(doc) => doc,
         Err(e) => {
             d.push("input_unreadable", None, e.to_string());
@@ -121,16 +135,22 @@ fn read_json(d: &mut Diagnostics<'_>) -> Option<Json> {
             "ambiguous JSON field discarded",
         );
     }
-    Some(doc)
+    Some((doc, identity))
 }
 
 pub fn auxiliary<T: JsonShape + DeserializeOwned>(d: &mut Diagnostics<'_>) -> Option<T> {
-    let doc = read_json(d)?;
+    auxiliary_with_identity(d).map(|(value, _)| value)
+}
+
+pub fn auxiliary_with_identity<T: JsonShape + DeserializeOwned>(
+    d: &mut Diagnostics<'_>,
+) -> Option<(T, FileIdentity)> {
+    let (doc, identity) = read_json(d)?;
     if !doc.duplicates.is_empty() {
         return None;
     }
     match json_shape::decode(&doc.value) {
-        Ok(value) => Some(value),
+        Ok(value) => Some((value, identity)),
         Err(e) => {
             d.push(
                 "invalid_document",
@@ -224,6 +244,7 @@ pub struct Manifest {
     pub batch_id: Option<Id>,
     pub runs: Vec<Launch>,
     pub complete: bool,
+    pub identity: Option<FileIdentity>,
 }
 
 fn manifest_count(value: Option<&Value>, d: &mut Diagnostics<'_>) -> Option<u64> {
@@ -271,8 +292,9 @@ impl Manifest {
             batch_id: None,
             runs: Vec::new(),
             complete: false,
+            identity: None,
         };
-        let Some(doc) = read_json(&mut d) else {
+        let Some((doc, identity)) = read_json(&mut d) else {
             return manifest;
         };
         let valid_type = envelope(&doc, "launch_manifest", "runs", &mut d);
@@ -281,6 +303,7 @@ impl Manifest {
         if !valid_type {
             return manifest;
         }
+        manifest.identity = Some(identity);
         let extra = unexpected(
             &doc.value,
             &["kind", "schema_version", "batch_id", "coverage", "runs"],
@@ -560,15 +583,19 @@ pub enum Annotations {
 }
 
 impl Annotations {
-    pub fn load(path: &Path, manifest: &Manifest, issues: &mut Vec<Issue>) -> Self {
+    pub fn load(
+        path: &Path,
+        manifest: &Manifest,
+        issues: &mut Vec<Issue>,
+    ) -> (Self, Option<FileIdentity>) {
         let mut d = Diagnostics {
             file: path,
             batch_id: manifest.batch_id.as_ref(),
             run_id: None,
             issues,
         };
-        let Some(doc) = read_json(&mut d) else {
-            return Self::Unreadable;
+        let Some((doc, identity)) = read_json(&mut d) else {
+            return (Self::Unreadable, None);
         };
         if !envelope(&doc, "annotations", "annotations", &mut d)
             || unexpected(
@@ -578,7 +605,7 @@ impl Annotations {
                 &mut d,
             )
         {
-            return Self::Unreadable;
+            return (Self::Unreadable, None);
         }
         let batch: Option<Id> = checked(&doc.value, "batch_id", "", &mut d);
         if batch.is_none() || batch != manifest.batch_id {
@@ -587,7 +614,7 @@ impl Annotations {
                 Some("/batch_id"),
                 "annotation batch does not match the launch manifest",
             );
-            return Self::Unreadable;
+            return (Self::Unreadable, None);
         }
         let known: BTreeSet<_> = manifest.runs.iter().map(|launch| &launch.run_id).collect();
         let mut rows = BTreeMap::<Id, Vec<(usize, &Value)>>::new();
@@ -629,7 +656,7 @@ impl Annotations {
             let values = select_annotation(&records, &doc.duplicates, &mut run);
             selected.insert(id, values);
         }
-        Self::Parsed(selected)
+        (Self::Parsed(selected), Some(identity))
     }
 }
 
