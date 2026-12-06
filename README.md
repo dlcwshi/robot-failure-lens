@@ -114,3 +114,23 @@ cargo build --locked
 ```sh
 cargo test --workspace --locked
 ```
+
+## 中文离线报告
+
+报告页读取上面的 Rust `audit_report` v1 JSON。可以从批次汇总筛查运行，检查 A/B 是否可比较，并逐条展开证据、来源时间和问题。批次问题单列，分母未知和比例 0% 分开显示。
+
+使用 Node.js 20 或以上构建。TypeScript 版本由 `package-lock.json` 固定。构建目录须为空，并位于代码仓外。
+
+```sh
+cd web/report
+npm ci
+npm run check
+rb_report_dir="$(mktemp -d)"
+npm run build -- "$rb_report_dir"
+```
+
+在支持本地静态文件的浏览器中直接打开输出目录的 `index.html`，再选择「打开本地报告」。把输出目录作为整体移动，保留相邻的 CSS 和 JavaScript 文件。使用时无需服务器、网络、Node.js 或 Python。文件内容仅在当前页面中读取。
+
+若要打开即显示预先选定的样例，在另一个空目录构建时添加 `--sample /absolute/path/to/report.json`。样例内容会写入本地输出目录的 `sample.js`，随输出目录一同复制。页面可切换到其他报告，也可返回内置报告。选择版本不支持或损坏的文件时，页面清空旧报告并提示原因。
+
+视图直接显示 Rust 提供的统计、判断及问题。上游报告生成仍使用原有 `audit` 与 `locate` 命令。

@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>机器人运行报告</title>
+  <link rel="stylesheet" href="report.css">
+  <script defer src="sample.js"></script>
+  <script defer src="report.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳至报告内容</a>
+  <header class="header">
+    <div class="wrap header-content">
+      <div>
+        <p class="product">Robot Failure Lens</p>
+        <h1>机器人运行报告</h1>
+        <p class="subtitle">离线查看批次统计、运行记录和证据。</p>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="open-report" class="primary">打开本地报告</button>
+        <input id="report-file" type="file" accept=".json,application/json" hidden>
+        <button type="button" id="restore-sample" class="secondary" hidden>查看内置报告</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap" id="main" tabindex="-1">
+    <p id="load-status" class="message" role="status">请选择 Rust audit v1 生成的 JSON 报告。</p>
+    <p id="load-error" class="message error" role="alert" hidden></p>
+    <noscript><p class="message error">查看本地报告需要启用 JavaScript。</p></noscript>
+    <div id="report" hidden>
+      <section class="section" aria-labelledby="batch-heading">
+        <div class="section-heading">
+          <h2 id="batch-heading">批次概览</h2>
+          <span id="batch-id" class="scope"></span>
+        </div>
+        <div id="batch-metrics" class="metrics"></div>
+      </section>
+      <section class="section" aria-labelledby="groups-heading">
+        <div class="section-heading"><h2 id="groups-heading">分组与 A/B 比较</h2></div>
+        <div id="groups"></div>
+      </section>
+      <section class="section" aria-labelledby="runs-heading">
+        <div class="section-heading"><h2 id="runs-heading" tabindex="-1">运行清单</h2></div>
+        <div class="toolbar" aria-label="筛查运行">
+          <label for="run-search">运行编号
+            <input id="run-search" type="search" placeholder="例如 r01" autocomplete="off">
+          </label>
+          <label for="run-filter">结果或问题
+            <select id="run-filter">
+              <option value="all">全部</option>
+              <option value="completed">已完成</option>
+              <option value="failed">失败</option>
+              <option value="unknown">结果未知</option>
+              <option value="intervention">有人工介入</option>
+              <option value="issues">有记录问题</option>
+            </select>
+          </label>
+          <button type="button" class="quiet" id="clear-filters">清除筛查</button>
+        </div>
+        <p id="run-status" class="muted" role="status"></p>
+        <div id="runs"></div>
+      </section>
+      <section class="section" aria-labelledby="issues-heading">
+        <div class="section-heading"><h2 id="issues-heading">批次与未归属问题</h2></div>
+        <div id="batch-issues"></div>
+        <details id="input-details" class="input-details">
+          <summary>报告输入文件</summary>
+          <div id="inputs"></div>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
