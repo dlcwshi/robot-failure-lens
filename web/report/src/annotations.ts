@@ -77,6 +77,10 @@ namespace AnnotationPanel {
   export function canReplace(report: Report): boolean {
     return !current || !current.hasPending() || current.matchesRecalculation(report);
   }
+  export function dismissUnless(run: Run | null): void {
+    current?.dismissUnless(run);
+  }
+
   export function open(run: Run): void {
     if (!current) return;
     current.show(run);
@@ -171,7 +175,7 @@ namespace AnnotationPanel {
     hasUnexported(): boolean { return this.hasPending() && this.exported?.revision !== this.revision; }
     pendingLabel(): string {
       if (!this.hasPending()) return "";
-      if (this.hasUnexported()) return "统计待更新 · 有未导出的标注修改。下方仍是上一份 Rust 报告。";
+      if (this.hasUnexported()) return `统计待更新 · 有未导出的标注修改（${Array.from(this.drafts.keys()).join("、")}）。下方仍是上一份 Rust 报告。`;
       return "统计待更新 · 标注已导出。请用 Rust audit 重算，再打开对应的新报告。";
     }
 
@@ -243,6 +247,14 @@ namespace AnnotationPanel {
       }
     }
 
+    dismissUnless(run: Run | null): void {
+      if (this.currentRun === run) return;
+      this.currentRun = null;
+      this.feedback = null;
+      panel.hidden = true;
+      panel.replaceChildren();
+    }
+
     show(run: Run): void {
       this.currentRun = run;
       panel.hidden = false;
@@ -288,6 +300,12 @@ namespace AnnotationPanel {
       panel.append(element("p",
         "只引用本次运行内的样本或动作行。Rust 复核通过后才会更新判断。新修订需要独立复核记录。",
         "meta"));
+      const help = element("details", undefined, "definitions");
+      help.append(element("summary", "如何重算并核对新报告"),
+        element("p", "导出后用同一启动清单和数据集映射运行下方命令，将占位文件名替换为实际路径。仅使用与新修订匹配的独立复核。"),
+        element("pre", "robot-failure-lens audit launches.json exported-annotations.json datasets.json reviews.json > updated-report.json"),
+        element("p", "通过「打开本地报告」选择新报告。缺少匹配复核时，相关判断会保留为未知。"));
+      panel.append(help);
       if (!this.original) return;
       let draft: Draft;
       try {

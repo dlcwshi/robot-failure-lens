@@ -74,20 +74,36 @@ namespace ReplayPanel {
     return consistent(location.actions.file, location.actions.file_rows) && contains(location.actions.file_rows, ref);
   }
 
+  export function prepare(run: Run): void {
+    if (current?.run === run || !run.location || !canOpen(run)) return;
+    dismissUnless(null);
+    panel.hidden = false;
+    current = new ReplaySession(run, run.location);
+  }
+
+  export function pause(): void { current?.pause(); }
+
   export function open(run: Run, clip?: Evidence): void {
     if (!run.location || !canOpen(run, clip)) return;
     current?.dispose();
     panel.hidden = false;
     current = new ReplaySession(run, run.location, clip);
+    panel.querySelector("h2")!.focus();
+  }
+
+  // Retain report-local file bindings between runs, but never an unrelated player.
+  export function dismissUnless(selected: Run | null): void {
+    if (!current || current.run === selected) return;
+    current.dispose();
+    current = null;
+    panel.replaceChildren();
+    panel.hidden = true;
   }
 
   export function reset(): void {
-    current?.dispose();
-    current = null;
+    dismissUnless(null);
     original = null;
     savedBundles.clear();
-    panel.replaceChildren();
-    panel.hidden = true;
   }
 
   function digest(media: PickedMedia): Promise<string> {
@@ -121,6 +137,9 @@ namespace ReplayPanel {
     private readonly seekControls = node("div");
     private readonly curveArea = node("div");
     private readonly buttons: HTMLButtonElement[];
+    private readonly play = button("逐帧播放", () => this.togglePlayback());
+    private playing = false;
+    private advance = 0;
     private bundle: Bundle | null;
     private binding = 0;
     private bundleRequest = 0;
@@ -134,7 +153,7 @@ namespace ReplayPanel {
     private firstObserved: number | null = null;
     private disposed = false;
 
-    constructor(private readonly run: Run, private readonly location: Location, private readonly clip?: Evidence) {
+    constructor(readonly run: Run, private readonly location: Location, private readonly clip?: Evidence) {
       this.bundle = savedBundles.get(run.run_id) ?? null;
       const heading = node("h2", `视频与动作 · ${run.run_id}`);
       heading.tabIndex = -1;
@@ -143,10 +162,7 @@ namespace ReplayPanel {
       top.append(heading);
       if (clip) top.append(button("查看整段", () => open(run)));
       top.append(button("关闭视频与动作", () => {
-        this.dispose();
-        current = null;
-        panel.hidden = true;
-        panel.replaceChildren();
+        dismissUnless(null);
         document.getElementById("runs-heading")?.focus();
       }));
       const ref = clip?.reference;
@@ -165,6 +181,7 @@ namespace ReplayPanel {
       this.slider.step = "1";
       this.seekControls.className = "replay-seek";
       this.buttons = [
+        this.play,
         button("上一帧", () => this.go(this.frame() - 1)),
         button("下一帧", () => this.go(this.frame() + 1)),
         button("重新定位", () => this.go(this.frame())),
@@ -214,7 +231,26 @@ namespace ReplayPanel {
       });
       this.refreshChannels();
       this.bindMedia();
-      heading.focus();
+
+    }
+
+    pause(): void {
+      this.playing = false;
+      window.clearTimeout(this.advance);
+      this.play.textContent = "逐帧播放";
+    }
+
+    private togglePlayback(): void {
+      if (this.playing) {
+        this.pause();
+        return;
+      }
+      if (!this.ready || this.confirmed === null) return;
+      this.playing = true;
+      this.play.textContent = "暂停播放";
+      const range = this.bounds();
+      const next = this.confirmed + 1;
+      this.go(next < range.end_exclusive ? next : range.start, undefined, true);
     }
 
     dispose(): void {
@@ -275,6 +311,7 @@ namespace ReplayPanel {
     }
 
     private clearCorrespondence(): void {
+      this.play.disabled = !this.playing;
       this.confirmed = null;
       if (this.video) this.video.classList.remove("frame-confirmed");
       this.result.textContent = "";
@@ -292,6 +329,7 @@ namespace ReplayPanel {
     }
 
     private clearVideo(): void {
+      this.pause();
       this.binding++;
       this.cancelSeek();
       this.ready = false;
@@ -366,6 +404,7 @@ namespace ReplayPanel {
       video.onplay = () => {
         if (!stillCurrent()) return;
         video.pause();
+        this.pause();
         this.cancelSeek();
         this.clearCorrespondence();
         this.message(this.frameStatus, "画面状态已改变，请重新定位。");
@@ -409,7 +448,8 @@ namespace ReplayPanel {
       video.src = this.url;
     }
 
-    private go(frame: number, initialPresentation?: number): void {
+    private go(frame: number, initialPresentation?: number, advancing = false): void {
+      if (!advancing) this.pause();
       const video = this.video;
       const bundle = this.bundle;
       if (!this.ready || !video || !bundle) return;
@@ -432,6 +472,13 @@ namespace ReplayPanel {
         if (!current()) return;
         window.clearTimeout(this.timeout);
         this.confirmed = frame;
+        this.play.disabled = false;
+        if (this.playing && frame + 1 < bounds.end_exclusive) {
+          // Never advance on the requested time alone. Wait for each observed PTS.
+          this.advance = window.setTimeout(() => {
+            if (current() && this.playing) this.go(frame + 1, undefined, true);
+          }, Math.max(100, seconds(camera, 1) * 1000));
+        } else this.pause();
         this.message(this.frameStatus, `已确认样本 ${globalFrame} · 实际帧时间 ${pts} 秒`);
         this.result.textContent = `局部帧 ${frame} · 动作物理行 ${action.file_row} · 全局索引 ${action.dataset_index}\n动作时间 ${action.timestamp_seconds} 秒\n动作 [${action.values.join(", ")}]`;
         this.result.hidden = false;
@@ -439,7 +486,8 @@ namespace ReplayPanel {
         this.draw();
         const watch: VideoFrameRequestCallback = (_, meta) => {
           if (!current()) return;
-          if (Math.abs(meta.mediaTime - desired) > 1e-6) {
+          if (!Number.isFinite(meta.mediaTime) || Math.abs(meta.mediaTime - desired) > 1e-6) {
+            this.pause();
             this.cancelSeek();
             this.clearCorrespondence();
             this.message(this.frameStatus, "画面已改变，动作对应关系已隐藏。请重新定位。", true);
@@ -458,6 +506,8 @@ namespace ReplayPanel {
       this.timeout = window.setTimeout(() => {
         if (!current()) return;
         this.cancelSeek();
+        this.pause();
+        this.play.disabled = true;
         this.message(this.frameStatus,
           lastObserved === null ? "未收到实际帧，当前动作对应关系已隐藏。"
             : `实际帧 ${lastObserved} 秒未匹配当前请求，动作对应关系已隐藏。`, true);

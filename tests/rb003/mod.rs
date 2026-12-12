@@ -18,13 +18,18 @@ pub fn examples() -> (Value, Value, Value, Value) {
 // A project-authored synthetic LeRobot v3 dataset. Parquet is generated from
 // scratch; the MP4 has valid sample tables but deliberately dummy payload.
 pub fn dataset() -> Dataset {
+    dataset_with_episodes(3)
+}
+
+pub fn dataset_with_episodes(count: u32) -> Dataset {
     let data = Dataset::empty();
+    let frames = count * 10;
     data.write(
         "meta/info.json",
         &serde_json::to_vec(&json!({
             "codebase_version": "v3.0",
-            "total_episodes": 3,
-            "total_frames": 30,
+            "total_episodes": count,
+            "total_frames": frames,
             "fps": 10,
             "data_path": "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet",
             "video_path": "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4",
@@ -37,23 +42,23 @@ pub fn dataset() -> Dataset {
     );
     let ints = |array: &[i64]| -> ArrayRef { Arc::new(Int64Array::from(array.to_vec())) };
     let times = |array: &[f64]| -> ArrayRef { Arc::new(Float64Array::from(array.to_vec())) };
+    let ids: Vec<i64> = (0..i64::from(count)).collect();
+    let starts: Vec<_> = ids.iter().map(|i| i * 10).collect();
+    let ends: Vec<_> = starts.iter().map(|i| i + 10).collect();
+    let from: Vec<_> = ids.iter().map(|&i| i as f64).collect();
+    let to: Vec<_> = from.iter().map(|i| i + 1.0).collect();
+    let zeros = vec![0; ids.len()];
     let metadata = [
-        ("episode_index", ints(&[0, 1, 2])),
-        ("length", ints(&[10, 10, 10])),
-        ("dataset_from_index", ints(&[0, 10, 20])),
-        ("dataset_to_index", ints(&[10, 20, 30])),
-        ("data/chunk_index", ints(&[0, 0, 0])),
-        ("data/file_index", ints(&[0, 0, 0])),
-        ("videos/observation.overhead/chunk_index", ints(&[0, 0, 0])),
-        ("videos/observation.overhead/file_index", ints(&[0, 0, 0])),
-        (
-            "videos/observation.overhead/from_timestamp",
-            times(&[0.0, 1.0, 2.0]),
-        ),
-        (
-            "videos/observation.overhead/to_timestamp",
-            times(&[1.0, 2.0, 3.0]),
-        ),
+        ("episode_index", ints(&ids)),
+        ("length", ints(&vec![10; ids.len()])),
+        ("dataset_from_index", ints(&starts)),
+        ("dataset_to_index", ints(&ends)),
+        ("data/chunk_index", ints(&zeros)),
+        ("data/file_index", ints(&zeros)),
+        ("videos/observation.overhead/chunk_index", ints(&zeros)),
+        ("videos/observation.overhead/file_index", ints(&zeros)),
+        ("videos/observation.overhead/from_timestamp", times(&from)),
+        ("videos/observation.overhead/to_timestamp", times(&to)),
     ];
     parquet(
         &data.prepare("meta/episodes/chunk-000/file-000.parquet"),
@@ -62,7 +67,7 @@ pub fn dataset() -> Dataset {
             .map(|(name, values)| (name.to_owned(), values))
             .collect(),
     );
-    let index: Vec<_> = (0..30).collect();
+    let index: Vec<_> = (0..i64::from(frames)).collect();
     let local: Vec<_> = index.iter().map(|index| index % 10).collect();
     let episodes: Vec<_> = index.iter().map(|index| index / 10).collect();
     let rows = [
@@ -77,7 +82,7 @@ pub fn dataset() -> Dataset {
         ),
         (
             "action",
-            Arc::new(Float32Array::from(vec![0.0; 30])) as ArrayRef,
+            Arc::new(Float32Array::from(vec![0.0; frames as usize])) as ArrayRef,
         ),
     ];
     parquet(
@@ -88,7 +93,7 @@ pub fn dataset() -> Dataset {
     );
     data.write(
         "videos/observation.overhead/chunk-000/file-000.mp4",
-        &mp4(30, 0),
+        &mp4(frames, 0),
     );
     data
 }

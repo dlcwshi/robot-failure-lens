@@ -46,6 +46,55 @@ impl Counts {
     }
 }
 
+#[derive(Serialize)]
+pub struct Overview {
+    schema_version: u32,
+    task_completion_rate: Option<f64>,
+    trend: Option<Vec<TrendPoint>>,
+}
+
+#[derive(Serialize)]
+struct TrendPoint {
+    first_start: usize,
+    last_start: usize,
+    task_completion_rate: f64,
+}
+
+pub fn overview(batch: &Counts, runs: &[RunReport], launches: &[Launch]) -> Overview {
+    let total = batch.start_count.filter(|n| *n > 0);
+    Overview {
+        schema_version: 1,
+        task_completion_rate: total.map(|n| batch.completed_count as f64 / n as f64),
+        trend: total.and_then(|_| completion_trend(runs, launches)),
+    }
+}
+
+// The report preserves manifest order. Only the trend uses verified, distinct UTC starts.
+fn completion_trend(runs: &[RunReport], launches: &[Launch]) -> Option<Vec<TrendPoint>> {
+    const WINDOW: usize = 20;
+    let mut ordered = BTreeMap::new();
+    for (launch, run) in launches.iter().zip(runs) {
+        if ordered.insert(launch.started_at?, run).is_some() {
+            return None;
+        }
+    }
+    let ordered: Vec<_> = ordered.into_values().collect();
+    Some(
+        ordered
+            .chunks(WINDOW)
+            .enumerate()
+            .map(|(i, window)| {
+                let counts = Counts::for_runs(window.iter().copied(), true);
+                TrendPoint {
+                    first_start: i * WINDOW + 1,
+                    last_start: i * WINDOW + window.len(),
+                    task_completion_rate: counts.completed_count as f64 / window.len() as f64,
+                }
+            })
+            .collect(),
+    )
+}
+
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Serialize)]
 pub struct Scope {
     task_id: Option<Id>,

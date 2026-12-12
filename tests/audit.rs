@@ -101,6 +101,177 @@ fn subset(actual: &Value, expected: &Value) {
     }
 }
 
+// The three public annotation examples cover autonomous, assisted and failed runs.
+// Generate independent episode and evidence ranges, including four unresolved runs.
+fn desktop_example() -> (Value, Value) {
+    let (mut manifest, _, mut annotations, _) = rb003::examples();
+    let mut launches = Vec::new();
+    let mut labels = Vec::new();
+    for i in 0..100 {
+        let number = i + 1;
+        let id = format!("R-{number:03}");
+        let mut launch = manifest["runs"][i % 2].clone();
+        launch["run_id"] = json!(id);
+        launch["started_at"] = json!(format!("2026-12-05T07:{:02}:{:02}Z", i / 6, i % 6 * 10));
+        launch["locate"]["episode_index"] = json!(i);
+        let template = match number {
+            2 | 12 | 28 | 46 | 67 | 98 => 1,
+            3 | 7 | 11 | 15 | 25 | 31 | 42 | 51 | 58 | 77 | 99 => 2,
+            _ => 0,
+        };
+        let mut label = annotations["annotations"][template].clone();
+        label["run_id"] = json!(id);
+        label["annotated_at"] = json!("2026-12-05T08:00:00Z");
+        for field in ["result", "intervention", "failure_stage"] {
+            if matches!(number, 19 | 36 | 60 | 97) {
+                launch["run_state"] = json!("interrupted");
+                label[field] = json!({"value":"unknown","evidence":[],"note":null});
+                continue;
+            }
+            for clip in label[field]["evidence"].as_array_mut().unwrap() {
+                for edge in ["start", "end_exclusive"] {
+                    let offset = clip[edge].as_u64().unwrap() - template as u64 * 10;
+                    clip[edge] = json!(i as u64 * 10 + offset);
+                }
+            }
+        }
+        launches.push(launch);
+        labels.push(label);
+    }
+    manifest["coverage"]["declared_start_count"] = json!(launches.len());
+    manifest["runs"] = json!(launches);
+    annotations["annotations"] = json!(labels);
+    (manifest, annotations)
+}
+
+#[test]
+fn bundled_demos_match_synthetic_audit_output() {
+    let (complete, mut partial, annotations, _) = rb003::examples();
+    let (desktop, labels) = desktop_example();
+    partial["runs"].as_array_mut().unwrap().pop();
+    let mut reports = Vec::new();
+    for (id, mut manifest, mut annotations, episodes) in [
+        ("demo-desktop", desktop, labels, 100),
+        ("demo-complete", complete, annotations.clone(), 3),
+        ("demo-partial", partial, annotations, 3),
+    ] {
+        let data = rb003::dataset_with_episodes(episodes);
+        manifest["batch_id"] = json!(id);
+        annotations["batch_id"] = json!(id);
+        let mut reviews = rb003::reviews(&manifest, &annotations);
+        reviews["batch_id"] = json!(id);
+        let mut report = run_report(&data, &manifest, &annotations, Some(&reviews));
+        // Only package portable, read-only examples. No machine paths or input bindings.
+        report["inputs"]
+            .as_object_mut()
+            .unwrap()
+            .remove("identities");
+        for path in report["inputs"].as_object_mut().unwrap().values_mut() {
+            *path = json!(
+                std::path::Path::new(path.as_str().unwrap())
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+            );
+        }
+        for issue in report["issues"].as_array_mut().unwrap() {
+            let file = std::path::Path::new(issue["file"].as_str().unwrap());
+            issue["file"] = json!(file.file_name().unwrap().to_str().unwrap());
+        }
+        for run in report["runs"].as_array_mut().unwrap() {
+            if let Some(location) = run["location"].as_object_mut() {
+                location.insert("dataset".into(), json!("synthetic-grasp-v1"));
+            }
+        }
+        reports.push(report);
+    }
+    assert_eq!(reports[0]["batch"]["completed_count"], 85);
+    assert_eq!(reports[0]["batch"]["autonomous_completed_count"], 79);
+    assert_eq!(reports[0]["batch"]["result_unknown_count"], 4);
+    assert_eq!(reports[0]["batch"]["intervention_count"], 6);
+    for (i, expected) in [0.75, 0.85, 0.8, 0.95, 0.9].iter().enumerate() {
+        assert_eq!(
+            reports[0]["overview"]["trend"][i],
+            json!({
+                "first_start": 20*i+1, "last_start": 20*i+20, "task_completion_rate": expected
+            })
+        );
+    }
+    // A deterministic, portable snapshot, written only to a new file on explicit request.
+    if let Some(path) = std::env::var_os("RFL_DEMO_OUTPUT") {
+        let file = fs::File::create_new(path).unwrap();
+        serde_json::to_writer(file, &reports).unwrap();
+    }
+    let expected: Vec<Value> =
+        serde_json::from_str(include_str!("../web/report/demos.json")).unwrap();
+    assert!(
+        reports == expected,
+        "bundled catalog differs from Rust audit output"
+    );
+}
+
+#[test]
+fn overview_needs_known_denominators_and_unambiguous_chronology() {
+    let data = rb003::dataset();
+    let (mut manifest, partial, annotations, _) = rb003::examples();
+    let reviews = rb003::reviews(&manifest, &annotations);
+    let read = |source: &Value| {
+        run_report(&data, source, &annotations, Some(&reviews))["overview"].clone()
+    };
+    let unavailable = json!({"schema_version":1,"task_completion_rate":null,"trend":null});
+    assert_eq!(read(&partial), unavailable);
+    let mut empty = manifest.clone();
+    empty["runs"] = json!([]);
+    empty["coverage"]["declared_start_count"] = json!(0);
+    assert_eq!(read(&empty), unavailable);
+    assert_eq!(
+        read(&manifest),
+        json!({
+            "schema_version":1, "task_completion_rate":0.5,
+            "trend":[{"first_start":1,"last_start":4,"task_completion_rate":0.5}]
+        })
+    );
+    for time in [
+        Value::Null,
+        json!("invalid"),
+        manifest["runs"][0]["started_at"].clone(),
+    ] {
+        manifest["runs"][1]["started_at"] = time;
+        assert_eq!(
+            read(&manifest),
+            json!({"schema_version":1,"task_completion_rate":0.5,"trend":null})
+        );
+    }
+    manifest["runs"][1]["started_at"] = json!("2026-12-05T07:00:00.1Z");
+    let zero = run_report(&data, &manifest, &annotations, None);
+    assert_eq!(zero["overview"]["task_completion_rate"], 0.0);
+    assert_eq!(zero["overview"]["trend"][0]["task_completion_rate"], 0.0);
+}
+
+#[test]
+fn trend_sorts_by_time_before_splitting_a_short_last_window() {
+    let data = rb003::dataset_with_episodes(21);
+    let (mut manifest, mut annotations) = desktop_example();
+    manifest["runs"].as_array_mut().unwrap().truncate(21);
+    annotations["annotations"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(21);
+    manifest["coverage"]["declared_start_count"] = json!(21);
+    let reviews = rb003::reviews(&manifest, &annotations);
+    // Move failure R-003 past all other starts without changing its row or ID.
+    manifest["runs"][2]["started_at"] = json!("2026-12-05T07:10:00Z");
+    let report = run_report(&data, &manifest, &annotations, Some(&reviews));
+    assert_eq!(
+        report["overview"]["trend"],
+        json!([
+            {"first_start":1,"last_start":20,"task_completion_rate":0.8},
+            {"first_start":21,"last_start":21,"task_completion_rate":0.0}
+        ])
+    );
+}
+
 #[test]
 fn input_identities_follow_the_bytes_passed_to_audit() {
     let data = rb003::dataset();

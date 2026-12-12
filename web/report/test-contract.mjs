@@ -50,6 +50,46 @@ const bundle = {
 };
 const trusted = parseReport(JSON.stringify(report)).runs[0].location;
 
+test('the read-only demo batches use the shared report reader without local paths', () => {
+  const catalog = JSON.parse(readFileSync(new URL('./demos.json', import.meta.url), 'utf8'));
+  const demos = catalog.map(item => parseReport(JSON.stringify(item)));
+  assert.deepEqual(demos.map(item => item.batch_id), ['demo-desktop', 'demo-complete', 'demo-partial']);
+  assert.deepEqual(demos.map(item => item.batch.start_count), [100, 4, null]);
+  assert.deepEqual(demos.map(item => item.batch.autonomous_completion_rate), [0.79, 0.25, null]);
+  assert.deepEqual(demos.map(item => item.overview.task_completion_rate), [0.85, 0.5, null]);
+  assert.deepEqual(Array.from(demos[0].overview.trend, point => point.task_completion_rate), [0.75,0.85,0.8,0.95,0.9]);
+  assert.equal(demos[2].overview.trend, null);
+  for (const item of demos) {
+    assert.equal(item.inputs.identities, null);
+    for (const run of item.runs) {
+      if (run.location) assert.equal(run.location.dataset, 'synthetic-grasp-v1');
+    }
+    assert.doesNotMatch(JSON.stringify(item), /\/Users\/|\/private\/|\/tmp\/|\/home\/|[a-z]:\\\\/i);
+  }
+});
+
+test('overview v1 leaves gaps distinct from 0 and requires a versioned rate projection', () => {
+  const overview = {
+    schema_version:1, task_completion_rate:null,
+    trend:[{first_start:1, last_start:2, task_completion_rate:0},
+      {first_start:3, last_start:4, task_completion_rate:null}],
+  };
+  const read = extension => parseReport(JSON.stringify({...report, overview:extension})).overview;
+  assert.equal(read(undefined), null);
+  assert.equal(read(null), null);
+  assert.equal(read({schema_version:1}).task_completion_rate, undefined);
+  assert.equal(read({schema_version:1}).trend, undefined);
+  assert.equal(read({...overview, task_completion_rate:0}).task_completion_rate, 0);
+  assert.equal(read(overview).task_completion_rate, null);
+  assert.equal(read(overview).trend[0].task_completion_rate, 0);
+  assert.equal(read(overview).trend[1].task_completion_rate, null);
+  assert.throws(() => read({...overview, schema_version:2}), /版本 1/);
+  assert.throws(() => read({...overview, task_completion_rate:1.2}), /比例/);
+  assert.throws(() => read({...overview, trend:[{...overview.trend[0], first_start:0}]}), /启动区间/);
+  assert.throws(() => read({...overview, trend:[{...overview.trend[0], first_start:3}]}), /启动区间/);
+  assert.throws(() => read({...overview, trend:[{...overview.trend[0], task_completion_rate:'0'}]}), /有限数值/);
+});
+
 test('audit v1 is compatible and replay preserves distinct file rows and dataset indices', () => {
   assert.equal(parseReport(JSON.stringify(report)).batch.autonomous_completion_rate,null);
   const verify = parseReplay(JSON.stringify(bundle),trusted);
@@ -97,4 +137,28 @@ test('the public annotation fixture preserves history and rejects invalid v1 sha
     edit(changed);
     assert.throws(() => parseAnnotations(JSON.stringify(changed)), error);
   }
+});
+
+test('simulation keeps fixed link lengths and stops unresolved runs before the grasp', () => {
+  const motion = readFileSync(new URL('./src/motion.ts', import.meta.url), 'utf8');
+  const {pose, lastFrame, fps} = runInContext(ts.transpileModule(motion, {
+    compilerOptions: {target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.None},
+  }).outputText + '\nMotion', createContext({}));
+  assert.equal(lastFrame('approach'), 1.6 * fps);
+  assert.equal(lastFrame('transfer'), 8 * fps);
+  for (const mode of ['approach', 'transfer', 'drop']) {
+    const end = lastFrame(mode);
+    assert.deepEqual(pose(mode, -1), pose(mode, 0));
+    assert.deepEqual(pose(mode, end + 1), pose(mode, end));
+    for (let frame = 0; frame <= end; frame++) {
+      const p = pose(mode, frame);
+      assert.ok(Math.abs(Math.hypot(p.elbowX - 145, p.elbowY - 139) - 138) < 1e-6);
+      assert.ok(Math.abs(Math.hypot(p.elbowX - p.x, p.elbowY - p.y + 25) - 160) < 1e-6);
+      assert.ok(p.cubeY <= 161 + 1e-6 && p.cubeY >= 96 - 1e-6);
+      if (mode === 'approach') assert.equal(p.cubeX, 250);
+    }
+  }
+  assert.equal(pose('transfer', 160).cubeX, 414);
+  assert.ok(pose('drop', 160).cubeX < 363);
+  assert.equal(pose('transfer', 160).cubeY, 161);
 });

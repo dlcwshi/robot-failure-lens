@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 declare const bundledAuditReport: string | null;
+declare const demoAuditReports: readonly string[];
 
 (() => {
   function ui<T extends HTMLElement>(id: string): T {
@@ -39,14 +40,79 @@ declare const bundledAuditReport: string | null;
   const sample = ui<HTMLButtonElement>("restore-sample");
   const search = ui<HTMLInputElement>("run-search");
   const filter = ui<HTMLSelectElement>("run-filter");
+  const variant = ui<HTMLSelectElement>("group-filter");
+  const intervention = ui<HTMLSelectElement>("intervention-filter");
+  const previousPage = ui<HTMLButtonElement>("previous-page");
+  const nextPage = ui<HTMLButtonElement>("next-page");
+  const reviewCurrent = ui<HTMLButtonElement>("review-current");
+  const pageSize = 10;
+  let pageNumber = 1;
+  let reviewTarget: HTMLDetailsElement | null = null;
+  const demoBatch = ui<HTMLSelectElement>("demo-batch");
+  const backToDemo = ui("restore-demo");
+  const sourceTag = ui("source-tag");
+  const title = ui("page-title");
+  const navigation = Array.from(document.querySelectorAll<HTMLAnchorElement>("nav a"));
+  const pages = Array.from(document.querySelectorAll<HTMLElement>("[data-pages]"));
+  const pageTitles = new Map([
+    ["overview", "实验概览"], ["datasets", "数据集"], ["tasks", "实验任务"],
+    ["review", "失败复核"], ["compare", "A/B 实验对比"], ["reports", "历史报告"],
+  ]);
+
+  type Source = "demo" | "bundled" | "local";
 
   interface State {
+    source: Source;
     report: AuditReport.Report;
     issuesByRun: Map<string, AuditReport.Issue[]>;
   }
   let current: State | null = null;
   let activeGroup: AuditReport.Group | null = null;
   let generation = 0;
+  let selection: {row: AuditReport.Run; details: HTMLDetailsElement; demo: Demo.Player | null} | null = null;
+  const workspace = ui("workspace");
+  const tools = ui("review-tools");
+  const focus = ui("review-focus");
+  const dossier = ui<HTMLDetailsElement>("review-evidence");
+
+  function pausePlayers(): void {
+    selection?.demo?.pause();
+    ReplayPanel.pause();
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pausePlayers(); });
+
+  function renderPage(): void {
+    const hash = location.hash.slice(1);
+    const page = pageTitles.has(hash) ? hash : "overview";
+    title.textContent = page === "overview" && current?.source === "demo"
+      ? "桌面抓放实验" : pageTitles.get(page)!;
+    document.title = `Robot Failure Lens · ${title.textContent}`;
+    for (const link of navigation) {
+      if (link.hash === "#" + page) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    for (const section of pages) section.hidden = !section.dataset.pages!.split(" ").includes(page);
+    pausePlayers();
+    workspace.classList.toggle("review-layout", page === "review");
+    ui("queue-heading").textContent = page === "review" ? "复核运行" : "运行记录";
+    renderWorkspace();
+  }
+
+  window.addEventListener("hashchange", () => {
+    renderPage();
+    const target = reviewTarget;
+    reviewTarget = null;
+    if (location.hash === "#review" && target?.isConnected) {
+      focusRun(target);
+      return;
+    }
+    title.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  });
+  document.querySelector(".skip")!.addEventListener("click", event => {
+    event.preventDefault();
+    ui("main").focus();
+  });
 
   const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumSignificantDigits: 5 });
   const resultLabel = { completed: "已完成", failed: "失败", unknown: "结果未知" };
@@ -111,15 +177,81 @@ declare const bundledAuditReport: string | null;
   function renderBatch(report: AuditReport.Report): void {
     batchId.textContent = `批次 ${show(report.batch_id)}`;
     const tally = report.batch;
+    const total = tally.start_count;
+    const taskRate = report.overview?.task_completion_rate;
     metrics.replaceChildren(
-      makeMetric("自主完成比例", rate(tally.autonomous_completion_rate), ratio(tally)),
-      makeMetric("已观察启动", String(tally.observed_start_count), `启动总数 ${show(tally.start_count)}`,
+      makeMetric("启动次数", show(total), `已观察 ${tally.observed_start_count} 次`,
         button("查看全部运行", () => jumpToRuns("all"))),
-      makeMetric("结果未知", String(tally.result_unknown_count), `完成 ${tally.completed_count} · 失败 ${tally.failed_count}`,
+      makeMetric("任务完成率", taskRate === undefined ? "未提供" : rate(taskRate),
+        `已完成 ${tally.completed_count} 次`, button("筛查已完成", () => jumpToRuns("completed"))),
+      makeMetric("自主完成率", rate(tally.autonomous_completion_rate), `自主完成 ${tally.autonomous_completed_count} 次`),
+      makeMetric("任务失败", String(tally.failed_count), "不含结果未知",
+        button("筛查失败", () => jumpToRuns("failed"))),
+      makeMetric("结果未知", String(tally.result_unknown_count), "计入启动次数",
         button("筛查结果未知", () => jumpToRuns("unknown"))),
-      makeMetric("人工介入", String(tally.intervention_count), `介入未知 ${tally.intervention_unknown_count}`,
+      makeMetric("人工介入", String(tally.intervention_count), `介入未知 ${tally.intervention_unknown_count} 次`,
         button("筛查有介入", () => jumpToRuns("intervention"))),
     );
+    const trend = report.overview?.trend;
+    const chart = ui("outcomes");
+    ui("window-label").textContent = trend?.length ? "按启动序号分段" : "";
+    if (trend?.length) {
+      chart.replaceChildren(CompletionTrend.draw(trend, rate));
+    } else {
+      const reason = trend === undefined ? "当前报告未提供趋势。"
+        : total === null ? "启动总数未知，无法确认完整区间。"
+        : total === 0 ? "当前批次没有启动记录。" : "缺少可确认的启动顺序或趋势数据。";
+      chart.replaceChildren(el("p", "meta", reason));
+    }
+  }
+
+  function readOnlyCard(heading: string, hint: string): HTMLElement {
+    const card = el("div", "surface");
+    card.append(el("h2", "", heading), el("p", "meta", hint));
+    return card;
+  }
+
+  function renderReferences(report: AuditReport.Report): void {
+    ui("report-info").replaceChildren(grid([
+      ["报告版本", `audit_report v${report.schema_version}`], ["批次", report.batch_id],
+      ["启动总数", report.batch.start_count], ["自主完成率", rate(report.batch.autonomous_completion_rate)],
+    ]));
+
+    const datasets = readOnlyCard("数据集引用", "仅列出当前报告引用的运行与数据集。");
+    const coverage = readOnlyCard("证据状态", "按运行查看报告中的证据完整性。");
+    const tasks = readOnlyCard("任务与起点", "当前报告的只读实验条件。");
+    const parameters = readOnlyCard("组别与参数", "同一组存在不同设置时逐项列出。");
+    for (const run of report.runs) {
+      const ref = run.locate;
+      datasets.append(referenceRow(run.run_id, ref ? `${ref.dataset_id} · Episode ${ref.episode_index}` : "无定位引用"));
+      coverage.append(referenceRow(run.run_id, evidenceLabel[run.evidence_status]));
+    }
+    if (!report.runs.length) {
+      datasets.append(el("p", "message", "当前报告没有运行记录。"));
+      coverage.append(el("p", "message", "当前报告没有证据记录。"));
+    }
+    const scopes = new Map(report.groups.map(group => [scopeKey(group), group]));
+    for (const group of scopes.values()) tasks.append(referenceRow(show(group.task_id),
+      `起点 ${show(group.start_position_id)} · 版本 ${show(group.controller_version)}`));
+    for (const group of report.groups) {
+      const detail = el("details", "definitions");
+      detail.append(el("summary", "", `${groupName(group.variant)} · ${scopeName(group)}`));
+      for (const profile of group.profiles) detail.append(grid(conditions(profile.conditions)));
+      if (!group.profiles.length) detail.append(el("p", "meta", "未提供组内条件。"));
+      parameters.append(detail);
+    }
+    if (!report.groups.length) {
+      tasks.append(el("p", "message", "当前报告没有任务分组。"));
+      parameters.append(el("p", "message", "未提供分组参数。"));
+    }
+    ui("dataset-page").replaceChildren(datasets, coverage);
+    ui("task-page").replaceChildren(tasks, parameters);
+  }
+
+  function referenceRow(label: string, value: string): HTMLElement {
+    const row = el("div", "reference-row");
+    row.append(el("strong", "", label), el("span", "", value));
+    return row;
   }
 
   function renderGroups(report: AuditReport.Report): void {
@@ -223,7 +355,7 @@ declare const bundledAuditReport: string | null;
     if (item.evidence.length) {
       for (const evidence of item.evidence) {
         const detail = clips(evidence);
-        if (ReplayPanel.canOpen(run, evidence)) {
+        if (current?.source !== "demo" && ReplayPanel.canOpen(run, evidence)) {
           const open = button("定位此片段", () => ReplayPanel.open(run, evidence));
           open.setAttribute("aria-controls", "replay-panel");
           detail.append(open);
@@ -290,18 +422,154 @@ declare const bundledAuditReport: string | null;
     return details;
   }
 
-  function runCard(row: AuditReport.Run, issues: AuditReport.Issue[]): HTMLElement {
+  function resultPill(row: AuditReport.Run): HTMLElement {
+    const result = row.result.value;
+    const color = result === "completed" ? "good" : result === "failed" ? "problem" : "note";
+    return el("span", "pill " + color, resultLabel[result]);
+  }
+
+  function focusRun(details: HTMLDetailsElement): void {
+    details.open = true;
+    details.querySelector("summary")!.focus({preventScroll:true});
+    window.scrollTo(0, 0);
+  }
+
+  function reviewRun(details: HTMLDetailsElement): void {
+    if (location.hash === "#review") focusRun(details);
+    else {
+      reviewTarget = details;
+      location.hash = "review";
+    }
+  }
+
+  function renderWorkspace(): void {
+    const review = workspace.classList.contains("review-layout");
+    focus.hidden = !review;
+    tools.hidden = dossier.hidden = !review || !selection;
+    tools.replaceChildren();
+    ui("review-body").replaceChildren();
+    ui("review-identity").replaceChildren();
+    ui("simulation").replaceChildren();
+    const guide = ui("review-guidance");
+    guide.textContent = "没有可选运行，请调整队列筛选条件。";
+    if (!selection || !current) return;
+    const {row, demo, details} = selection;
+    if (!review) {
+      if (demo) ui("review-summary").prepend(demo.root);
+      return;
+    }
+    const identity = ui("review-identity");
+    identity.append(el("strong", "", row.run_id), el("span", "", groupName(row.conditions.variant)), resultPill(row));
+    const timeline = el("section", "surface timeline");
+    const editor = el("section", "surface practice");
+    const info = el("p", "meta", `${interventionLabel[row.intervention.value]} · 证据${evidenceLabel[row.evidence_status]}`);
+    if (demo) {
+      ui("simulation").append(demo.root);
+      guide.textContent = "模拟时间与曲线仅作交互示意，不能用作原片证据。";
+      timeline.append(el("h2", "", "模拟时间线"));
+      demo.timeline(timeline);
+      editor.append(el("h2", "", "人工标注练习"));
+      demo.editor(editor, demoBatch.value, stageLabel);
+      editor.append(el("p", "meta", "仅本页有效，刷新清除。不导出、不重算，不影响原报告。"));
+    } else {
+      guide.textContent = ReplayPanel.canOpen(row)
+        ? "导入本次回放 JSON 和匹配的原片，按浏览器实际呈现帧定位。"
+        : "没有可用的定位信息。请核对证据和运行问题。";
+      ReplayPanel.prepare(row);
+      timeline.append(el("h2", "", "证据定位"));
+      for (const [label, field] of [["任务结果", row.result], ["人工介入", row.intervention], ["失败环节", row.failure_stage]] as const) {
+        for (const clip of field.evidence) {
+          const ref = clip.reference;
+          const origin = ref.source === "video_samples" ? `${ref.camera_key} 样本` : "动作行";
+          const jump = button(`${label} · ${clipLabel[clip.status]}`, () => ReplayPanel.open(row, clip));
+          jump.disabled = !ReplayPanel.canOpen(row, clip);
+          jump.classList.add("event");
+          jump.setAttribute("aria-controls", "replay-panel");
+          jump.append(el("span", "meta", `${origin} ${range(ref)}`));
+          timeline.append(jump);
+        }
+      }
+      if (!timeline.querySelector("button")) timeline.append(el("p", "meta", "本次运行没有证据引用。"));
+      const edit = button("编辑人工标注", () => AnnotationPanel.open(row));
+      edit.setAttribute("aria-controls", "annotation-panel");
+      edit.className = "primary";
+      editor.append(el("h2", "", "人工标注"), el("p", "", `原修订 · ${row.annotation_revision ?? "无"}`),
+        edit, el("p", "meta", "核对原标注，导出新修订后用 Rust audit 重算。"));
+    }
+    timeline.append(info);
+    tools.append(timeline, editor);
+    const body = runBody(row, current.issuesByRun.get(row.run_id) ?? []);
+    ui("review-body").append(body);
+    details.querySelector("summary")!.setAttribute("aria-current", "true");
+  }
+
+  function selectRun(row: AuditReport.Run, details: HTMLDetailsElement): void {
+    if (!details.isConnected || !current) return;
+    if (selection?.details === details) return;
+    selection?.demo?.pause();
+    selection?.details.classList.remove("selected");
+    selection?.details.querySelector("summary")?.removeAttribute("aria-current");
+    const demo = current.source === "demo" ? new Demo.Player(row) : null;
+    selection = {row, details, demo};
+    dossier.open = false;
+    ReplayPanel.dismissUnless(row);
+    AnnotationPanel.dismissUnless(row);
+    details.classList.add("selected");
+    const summary = ui("review-summary");
+    const caption = el("div", "run-caption");
+    caption.append(el("strong", "", row.run_id), el("span", "", groupName(row.conditions.variant)),
+      resultPill(row), el("span", "", stageLabel[row.failure_stage.value]));
+    summary.replaceChildren();
+    if (demo) {
+      summary.append(caption);
+    } else {
+      summary.append(caption, grid([
+        ["数据集", row.locate?.dataset_id ?? null], ["Episode", row.locate?.episode_index ?? null],
+        ["证据状态", evidenceLabel[row.evidence_status]], ["启动时间", row.started_at],
+      ]));
+      if (ReplayPanel.canOpen(row)) {
+        const open = button("载入本次回放", () => ReplayPanel.open(row));
+        open.setAttribute("aria-controls", "replay-panel");
+        summary.append(open);
+      } else {
+        summary.append(el("p", "meta", "缺少有效的定位信息，无法打开回放。"));
+      }
+    }
+    reviewCurrent.disabled = false;
+    reviewCurrent.onclick = () => reviewRun(details);
+    renderWorkspace();
+  }
+
+  function runCard(row: AuditReport.Run, issues: AuditReport.Issue[]): HTMLDetailsElement {
     const details = el("details", "run");
     const summary = el("summary");
-    const pills = el("span", "pills");
-    pills.append(
-      el("span", "pill", groupName(row.conditions.variant)),
-      el("span", `pill ${row.result.value === "completed" ? "good" : row.result.value === "failed" ? "problem" : "note"}`, resultLabel[row.result.value]),
-      el("span", "pill", stateLabel[row.run_state]),
-    );
-    if (issues.length) pills.append(el("span", "pill note", `${issues.length} 条问题`));
-    summary.append(el("span", "run-id", row.run_id), pills);
+    summary.append(el("span", "run-id", row.run_id),
+      el("span", "", groupName(row.conditions.variant)), resultPill(row),
+      el("span", "", interventionLabel[row.intervention.value]),
+      el("span", "stage", stageLabel[row.failure_stage.value]),
+      el("span", "evidence", "证据" + evidenceLabel[row.evidence_status]));
+    details.addEventListener("click", event => {
+      if (event.target instanceof Element && event.target.closest("summary,button")) selectRun(row, details);
+    }, true);
+    summary.addEventListener("click", event => {
+      if (!workspace.classList.contains("review-layout")) return;
+      event.preventDefault();
+      if (window.matchMedia("(max-width: 900px)").matches) {
+        focus.focus({preventScroll:true});
+        focus.scrollIntoView({block:"start"});
+      }
+    });
+    details.append(summary, runBody(row, issues, details));
+    return details;
+  }
+
+  function runBody(row: AuditReport.Run, issues: AuditReport.Issue[], details?: HTMLDetailsElement): HTMLElement {
     const body = el("div", "run-body");
+    const context = el("div", "pills");
+    context.append(el("span", "pill", stateLabel[row.run_state]));
+    if (issues.length) context.append(el("span", "pill note", `${issues.length} 条问题`));
+    if (details) context.append(button("复核此运行", () => reviewRun(details)));
+    body.append(context);
     const condition = row.conditions;
     body.append(grid([
       ["任务", condition.task_id], ["起点", condition.start_position_id], ["程序版本", condition.controller_version],
@@ -311,14 +579,16 @@ declare const bundledAuditReport: string | null;
       ["证据复核来源", row.evidence_review_source], ["标注修订", row.annotation_revision],
       ["绑定的数据集", row.locate?.dataset_id ?? null], ["绑定的 Episode", row.locate?.episode_index ?? null],
     ]));
-    if (ReplayPanel.canOpen(row)) {
+    if (current?.source !== "demo" && ReplayPanel.canOpen(row)) {
       const open = button("查看视频与动作", () => ReplayPanel.open(row));
       open.setAttribute("aria-controls", "replay-panel");
       body.append(open);
     }
-    const edit = button("编辑人工标注", () => AnnotationPanel.open(row));
-    edit.setAttribute("aria-controls", "annotation-panel");
-    body.append(edit);
+    if (current?.source !== "demo") {
+      const edit = button("编辑人工标注", () => AnnotationPanel.open(row));
+      edit.setAttribute("aria-controls", "annotation-panel");
+      body.append(edit);
+    }
     body.append(
       decision("任务结果", resultLabel[row.result.value], row.result, row),
       decision("人工介入", interventionLabel[row.intervention.value], row.intervention, row),
@@ -340,50 +610,101 @@ declare const bundledAuditReport: string | null;
       body.append(original);
     }
     body.append(el("h4", "", "本次运行问题"), showIssues(issues, "报告未记录本次运行的问题。"));
-    details.append(summary, body);
-    return details;
+    return body;
+  }
+
+  function clearFilters(): void {
+    activeGroup = null;
+    search.value = "";
+    filter.value = variant.value = intervention.value = "all";
+    pageNumber = 1;
   }
 
   function jumpToRuns(value: string, group: AuditReport.Group | null = null): void {
-    activeGroup = group;
-    search.value = "";
-    filter.value = value;
+    clearFilters();
+    if (group) {
+      activeGroup = group;
+      variant.value = group.variant;
+      location.hash = "review";
+    }
+    if (value === "intervention") intervention.value = "present";
+    else filter.value = value;
     renderRuns();
-    runHeading.focus();
+    if (!group) runHeading.focus();
   }
 
   function renderRuns(): void {
     if (!current) return;
     const { report, issuesByRun } = current;
     const query = search.value.trim().toLowerCase();
-    const selected = filter.value;
     const group = activeGroup;
     const matches = report.runs.filter(row => {
-      if (group && (scopeKey(row.conditions) !== scopeKey(group) || row.conditions.variant !== group.variant)) return false;
+      if (group && scopeKey(row.conditions) !== scopeKey(group)) return false;
+      if (variant.value !== "all" && row.conditions.variant !== variant.value) return false;
+      if (intervention.value !== "all" && row.intervention.value !== intervention.value) return false;
       if (!row.run_id.toLowerCase().includes(query)) return false;
-      if (selected === "issues") return !!issuesByRun.get(row.run_id)?.length;
-      if (selected === "intervention") return row.intervention.value === "present";
-      return selected === "all" || row.result.value === selected;
+      if (filter.value === "issues") return !!issuesByRun.get(row.run_id)?.length;
+      return filter.value === "all" || row.result.value === filter.value;
     });
-    runStatus.textContent = `${group ? `${scopeName(group)} · ${groupName(group.variant)} · ` : ""}显示 ${matches.length} / ${report.runs.length} 条运行`;
-    runs.replaceChildren(...(matches.length ? matches.map(row => runCard(row, issuesByRun.get(row.run_id) ?? []))
-      : [el("p", "message", "没有符合当前条件的运行。")]));
+    const scopeStatus = ui("scope-status");
+    scopeStatus.hidden = !group;
+    scopeStatus.textContent = group ? `限定范围 · ${scopeName(group)}` : "";
+    const pages = Math.ceil(matches.length / pageSize);
+    pageNumber = Math.max(1, Math.min(pageNumber, pages));
+    const start = (pageNumber - 1) * pageSize;
+    const rows = matches.slice(start, start + pageSize);
+    previousPage.disabled = pageNumber <= 1;
+    nextPage.disabled = pageNumber >= pages;
+    ui("run-count").textContent = String(matches.length);
+    runStatus.textContent = pages ? `匹配 ${matches.length} / ${report.runs.length} 条 · 第 ${pageNumber} / ${pages} 页`
+      : `匹配 0 / ${report.runs.length} 条`;
+    const cards = rows.map(row => runCard(row, issuesByRun.get(row.run_id) ?? []));
+    runs.replaceChildren(...cards);
+    const index = Math.max(0, rows.findIndex(row => row.result.value === "failed"));
+    const selected = rows[index];
+    const card = cards[index];
+    if (selected && card) selectRun(selected, card);
+    else {
+      selection?.demo?.pause();
+      selection = null;
+      ReplayPanel.dismissUnless(null);
+      AnnotationPanel.dismissUnless(null);
+      renderWorkspace();
+      runs.append(el("p", "message", "没有符合当前条件的运行。"));
+      ui("review-summary").replaceChildren(el("p", "meta", "没有可选运行。"));
+      reviewCurrent.disabled = true;
+      reviewCurrent.onclick = null;
+    }
   }
 
   function resetReport(): number {
     const token = ++generation;
+    selection?.demo?.pause();
+    selection = null;
     current = null;
     ReplayPanel.reset();
     AnnotationPanel.setReport(null);
     view.hidden = true;
-    activeGroup = null;
-    filter.value = "all";
-    search.value = "";
+    clearFilters();
+    reviewTarget = null;
+    reviewCurrent.disabled = true;
+    reviewCurrent.onclick = null;
+    previousPage.disabled = nextPage.disabled = true;
     inputDetails.open = false;
     for (const node of [metrics, groups, runs, inputs, batchIssues, batchId, runStatus]) node.replaceChildren();
+    for (const id of ["outcomes", "window-label", "run-count", "scope-status", "review-summary", "review-guidance", "dataset-page", "task-page", "report-info"]) {
+      ui(id).replaceChildren();
+    }
+    sourceTag.textContent = "未载入";
+    sourceTag.removeAttribute("data-source");
+    demoBatch.hidden = true;
+    backToDemo.hidden = false;
+    sample.hidden = included === null;
+    status.textContent = "";
     error.hidden = true;
     error.textContent = "";
     status.hidden = false;
+    renderPage();
     return token;
   }
 
@@ -393,7 +714,7 @@ declare const bundledAuditReport: string | null;
     error.hidden = false;
   }
 
-  function load(report: AuditReport.Report, label: string): void {
+  function load(report: AuditReport.Report, label: string, source: Source): void {
     const issuesByRun = new Map(report.runs.map(row => [row.run_id, [] as AuditReport.Issue[]]));
     const outside: AuditReport.Issue[] = [];
     for (const issue of report.issues) {
@@ -401,28 +722,36 @@ declare const bundledAuditReport: string | null;
       if (list) list.push(issue);
       else outside.push(issue);
     }
-    current = { report, issuesByRun };
-    AnnotationPanel.setReport(report);
+    current = { report, issuesByRun, source };
+    const demo = source === "demo";
+    sourceTag.dataset.source = source;
+    sourceTag.textContent = demo ? "演示数据" : source === "local" ? "本地报告" : "内置报告";
+    demoBatch.hidden = !demo;
+    backToDemo.hidden = demo;
+    sample.hidden = included === null || source === "bundled";
+    AnnotationPanel.setReport(demo ? null : report);
     renderBatch(report);
     renderGroups(report);
     renderRuns();
+    renderReferences(report);
     batchIssues.replaceChildren(showIssues(outside, "报告未记录批次或未归属问题。"));
     inputs.replaceChildren(grid([
       ["启动清单", report.inputs.launch_manifest], ["标注文件", report.inputs.annotations],
       ["数据集映射", report.inputs.datasets], ["复核文件", report.inputs.reviews],
     ]));
     status.textContent = label;
+    renderPage();
     view.hidden = false;
   }
 
-  function replaceReport(text: string, label: string): void {
+  function replaceReport(text: string, label: string, source: Source): void {
     const parsed = AuditReport.parse(text);
     const awaiting = AnnotationPanel.hasPending();
-    if (!AnnotationPanel.canReplace(parsed)) {
+    if (awaiting && (source !== "local" || !AnnotationPanel.canReplace(parsed))) {
       throw new Error("新文件与当前导出的标注或批次不匹配，或仍有未导出修改。当前报告和草稿已保留。");
     }
     resetReport();
-    load(parsed, awaiting ? `${label} · 已打开重算报告` : label);
+    load(parsed, awaiting ? `${label} · 已打开重算报告` : label, source);
   }
 
   async function readFile(file: File): Promise<void> {
@@ -437,7 +766,7 @@ declare const bundledAuditReport: string | null;
       } catch {
         throw new Error("文件不是有效的 UTF-8 文本。");
       }
-      if (token === generation) replaceReport(content, `当前报告 · ${file.name}`);
+      if (token === generation) replaceReport(content, `当前报告 · ${file.name}`, "local");
     } catch (e) {
       if (token === generation) {
         if (!preserve) resetReport();
@@ -447,12 +776,13 @@ declare const bundledAuditReport: string | null;
   }
 
   const included = typeof bundledAuditReport === "string" ? bundledAuditReport : null;
-  function showSample(): void {
-    if (included === null) return;
+  function showBuiltIn(source: "demo" | "bundled"): void {
     ++generation;
     const preserve = AnnotationPanel.hasPending();
     try {
-      replaceReport(included, "当前报告 · 内置样例");
+      const content = source === "demo" ? demoAuditReports[demoBatch.selectedIndex] : included;
+      if (!content) throw new Error("无法载入内置报告。请检查构建目录中的 sample.js。");
+      replaceReport(content, source === "demo" ? "合成抓放记录 · 模拟回放" : "当前报告 · 内置报告", source);
     } catch (e) {
       if (!preserve) resetReport();
       failLoad(e, preserve);
@@ -465,15 +795,28 @@ declare const bundledAuditReport: string | null;
     picker.value = "";
     if (file) void readFile(file);
   });
-  sample.hidden = included === null;
-  sample.addEventListener("click", showSample);
-  search.addEventListener("input", renderRuns);
-  filter.addEventListener("change", renderRuns);
+  demoBatch.add(new Option("桌面抓放 · 百次启动", "desktop"));
+  demoBatch.add(new Option("对照 · 四次启动", "complete"));
+  demoBatch.add(new Option("对照 · 启动总数未知", "partial"));
+  demoBatch.addEventListener("change", () => showBuiltIn("demo"));
+  backToDemo.addEventListener("click", () => showBuiltIn("demo"));
+  sample.addEventListener("click", () => showBuiltIn("bundled"));
+  function refreshMatches(): void {
+    pageNumber = 1;
+    renderRuns();
+  }
+  search.addEventListener("input", refreshMatches);
+  for (const field of [variant, intervention, filter]) field.addEventListener("change", refreshMatches);
+  for (const control of [previousPage, nextPage]) {
+    control.addEventListener("click", () => {
+      pageNumber += control === nextPage ? 1 : -1;
+      renderRuns();
+      runHeading.focus();
+    });
+  }
   ui("clear-filters").addEventListener("click", () => {
-    activeGroup = null;
-    search.value = "";
-    filter.value = "all";
+    clearFilters();
     renderRuns();
   });
-  showSample();
+  showBuiltIn(included === null ? "demo" : "bundled");
 })();

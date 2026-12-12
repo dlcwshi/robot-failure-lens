@@ -164,8 +164,25 @@ namespace AuditReport {
     return /^[0-9a-f]{64}$/.test(digest) ? digest : invalid(path, "SHA-256 小写十六进制值");
   } });
   const identities = record({ launch_manifest: nullable(identity), annotations: nullable(identity), datasets: nullable(identity) });
+  // Optional Rust projection. Unavailable values stay null, including gaps in a trend.
+  const pointFields = record({
+    first_start: uint, last_start: uint, task_completion_rate: nullable(rate),
+  });
+  function trendPoint(input: unknown, path: string) {
+    const point = pointFields(input, path);
+    if (point.first_start < 1 || point.last_start < point.first_start) {
+      return invalid(path, "从 1 起且首尾有序的启动区间");
+    }
+    return point;
+  }
+  const overview = record({
+    schema_version: v1,
+    task_completion_rate: optional(nullable(rate), undefined),
+    trend: optional(nullable(array(trendPoint)), undefined),
+  });
   const report = record({
     kind: oneOf("audit_report"), schema_version: v1, batch_id: nullable(id),
+    overview: optional(nullable(overview), null),
     inputs: record({ launch_manifest: text, annotations: text, datasets: text, reviews: nullable(text),
       identities: optional(nullable(identities), null) }),
     batch: counts, runs: array(run), groups: array(group), comparisons: array(comparison), issues: array(issue),

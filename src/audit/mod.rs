@@ -22,6 +22,7 @@ pub struct Report<'a> {
     batch_id: Option<Id>,
     inputs: Inputs<'a>,
     batch: stats::Counts,
+    overview: stats::Overview,
     runs: Vec<RunReport>,
     groups: Vec<stats::Group>,
     comparisons: Vec<stats::Comparison>,
@@ -183,6 +184,7 @@ pub fn run<'a>(
         })
         .collect::<Vec<_>>();
     let batch_counts = stats::Counts::for_runs(&runs, manifest.complete);
+    let overview = stats::overview(&batch_counts, &runs, &manifest.runs);
     let (groups, comparisons) = stats::summarize(&runs, &manifest.runs, manifest.complete);
     Report {
         kind: "audit_report",
@@ -200,6 +202,7 @@ pub fn run<'a>(
             },
         },
         batch: batch_counts,
+        overview,
         runs,
         groups,
         comparisons,

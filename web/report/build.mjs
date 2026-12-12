@@ -28,8 +28,15 @@ execFileSync(process.execPath, [
   '--outFile', join(out, 'report.js'),
 ], { stdio: 'inherit' });
 for (const name of ['index.html', 'report.css']) copyFileSync(join(here, name), join(out, name));
-// Store data as a string literal. The report parser treats bundled and chosen
-// reports the same way, including version checks and unsafe-looking text.
-writeFileSync(join(out, 'sample.js'), '"use strict";\nconst bundledAuditReport = ' +
-  JSON.stringify(sample).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + ';\n');
+// Keep the operator-supplied report separate from the read-only synthetic catalog.
+const demos = JSON.parse(readFileSync(join(here, 'demos.json'), 'utf8')).map(report => JSON.stringify(report));
+function literal(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+writeFileSync(join(out, 'sample.js'), [
+  '"use strict";',
+  `const bundledAuditReport = ${literal(sample)};`,
+  `const demoAuditReports = ${literal(demos)};`,
+  '',
+].join('\n'));
 console.log(join(out, 'index.html'));

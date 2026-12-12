@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; media-src blob:; base-uri 'none'; form-action 'none'">
-  <title>机器人运行报告</title>
+  <title>Robot Failure Lens · 实验概览</title>
   <link rel="stylesheet" href="report.css">
   <script defer src="sample.js"></script>
   <script defer src="report.js"></script>
@@ -14,67 +14,189 @@
   <a class="skip" href="#main">跳至报告内容</a>
   <header class="header">
     <div class="wrap header-content">
-      <div>
-        <p class="product">Robot Failure Lens</p>
-        <h1>机器人运行报告</h1>
-        <p class="subtitle">离线查看批次统计、运行记录和证据。</p>
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="#ff702e" fill-rule="evenodd" d="M8 2h16l8 14-8 14H8L0 16Zm4 7-4 7 4 7h8l4-7-4-7Z"/>
+        </svg>
+        Robot Failure Lens
       </div>
-      <div class="header-actions">
-        <button type="button" id="open-report" class="primary">打开本地报告</button>
-        <input id="report-file" type="file" accept=".json,application/json" hidden>
-        <button type="button" id="restore-sample" class="secondary" hidden>查看内置报告</button>
-      </div>
+      <nav aria-label="工作台">
+        <a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>实验概览</a>
+        <a href="#datasets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a9 4 0 1 0 18 0a9 4 0 1 0-18 0v12a9 4 0 0 0 18 0V6M3 12a9 4 0 0 0 18 0"/></svg>数据集</a>
+        <a href="#tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v17h16V4h-4M8 2h8v5H8zM8 14l3 3 5-6"/></svg>实验任务</a>
+        <a href="#review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM10 9l5 3-5 3z"/></svg>失败复核</a>
+        <a href="#compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9h5v11zM15 20V4h5v16z"/></svg>实验对比</a>
+        <a href="#reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h6"/></svg>历史报告</a>
+      </nav>
+      <span id="source-tag">未载入</span>
     </div>
   </header>
   <main class="wrap" id="main" tabindex="-1">
-    <p id="load-status" class="message" role="status">请选择 Rust audit v1 生成的 JSON 报告。</p>
+    <div class="workspace-heading">
+      <div>
+        <h1 id="page-title" tabindex="-1">实验概览</h1>
+        <div class="context-line"><span id="batch-id"></span><span id="load-status" role="status"></span></div>
+      </div>
+      <div class="header-actions">
+        <select id="demo-batch" aria-label="演示批次" hidden></select>
+        <button type="button" id="restore-demo" class="quiet" hidden>返回演示</button>
+        <button type="button" id="restore-sample" class="quiet" hidden>查看内置报告</button>
+        <button type="button" id="open-report" class="primary">打开本地报告</button>
+        <input id="report-file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
     <p id="load-error" class="message error" role="alert" hidden></p>
     <noscript><p class="message error">查看本地报告需要启用 JavaScript。</p></noscript>
     <div id="report" hidden>
-      <section class="section" aria-labelledby="batch-heading">
-        <div class="section-heading">
-          <h2 id="batch-heading">批次概览</h2>
-          <span id="batch-id" class="scope"></span>
-        </div>
+      <p id="annotation-pending" class="message annotation-pending" role="status" hidden></p>
+      <section data-pages="overview" aria-label="批次概览">
         <div id="batch-metrics" class="metrics"></div>
-        <p id="annotation-pending" class="message annotation-pending" role="status" hidden></p>
+        <div class="split">
+          <section class="surface">
+            <div class="section-heading"><h2>任务完成率趋势</h2><span class="meta" id="window-label"></span></div>
+            <div id="outcomes"></div>
+            <details class="definitions">
+              <summary>完成率与介入口径</summary>
+              <p>任务完成率包含有介入的完成。自主完成率只计已确认无介入的完成。两者均以全部启动为分母，中断或漏录也计入。启动总数未知或为零时，比例未知。</p>
+              <p>人工介入独立记录。介入未知不能当作无介入。</p>
+            </details>
+          </section>
+          <section class="surface review-entry">
+            <div class="section-heading"><h2 id="review-heading">运行回放</h2><button type="button" class="jump" id="review-current">进入复核 →</button></div>
+            <div id="review-summary"></div>
+          </section>
+        </div>
       </section>
-      <section class="section" aria-labelledby="groups-heading">
+      <section data-pages="datasets" class="split" id="dataset-page" aria-label="数据集引用" hidden></section>
+      <section data-pages="tasks" class="split" id="task-page" aria-label="实验任务条件" hidden></section>
+      <section data-pages="compare" aria-labelledby="groups-heading" hidden>
         <div class="section-heading"><h2 id="groups-heading">分组与 A/B 比较</h2></div>
         <div id="groups"></div>
       </section>
-      <section id="replay-panel" class="section replay-panel" aria-label="视频与动作" hidden></section>
-      <section id="annotation-panel" class="section annotation-panel" aria-label="人工标注" hidden></section>
-      <section class="section" aria-labelledby="runs-heading">
-        <div class="section-heading"><h2 id="runs-heading" tabindex="-1">运行清单</h2></div>
-        <div class="toolbar" aria-label="筛查运行">
-          <label for="run-search">运行编号
-            <input id="run-search" type="search" placeholder="例如 r01" autocomplete="off">
-          </label>
-          <label for="run-filter">结果或问题
-            <select id="run-filter">
-              <option value="all">全部</option>
-              <option value="completed">已完成</option>
+      <div data-pages="overview review" id="workspace">
+        <div class="review-center">
+          <section id="review-focus" class="surface" tabindex="-1" hidden>
+            <div class="section-heading"><h2>证据回放</h2><div id="review-identity" class="pills"></div></div>
+            <div id="simulation"></div>
+            <p id="review-guidance" class="meta"></p>
+          </section>
+          <section id="replay-panel" class="section replay-panel" aria-label="视频与动作" hidden></section>
+          <section id="annotation-panel" class="section annotation-panel" aria-label="人工标注" hidden></section>
+          <details id="review-evidence" class="surface" hidden>
+            <summary>原始记录、证据范围与问题</summary>
+            <div id="review-body"></div>
+          </details>
+        </div>
+        <div id="review-tools" hidden></div>
+        <section class="surface records" aria-labelledby="runs-heading">
+          <div class="toolbar" aria-label="筛查运行">
+            <h2 id="runs-heading" tabindex="-1"><span id="queue-heading">运行记录</span> <span id="run-count"></span></h2>
+            <input id="run-search" type="search" aria-label="运行编号" placeholder="检索运行编号" autocomplete="off">
+            <select id="run-filter" aria-label="任务结果或问题">
+              <option value="all">全部结果</option>
               <option value="failed">失败</option>
               <option value="unknown">结果未知</option>
-              <option value="intervention">有人工介入</option>
+              <option value="completed">已完成</option>
               <option value="issues">有记录问题</option>
             </select>
-          </label>
-          <button type="button" class="quiet" id="clear-filters">清除筛查</button>
-        </div>
-        <p id="run-status" class="muted" role="status"></p>
-        <div id="runs"></div>
-      </section>
-      <section class="section" aria-labelledby="issues-heading">
-        <div class="section-heading"><h2 id="issues-heading">批次与未归属问题</h2></div>
-        <div id="batch-issues"></div>
+            <select id="intervention-filter" aria-label="人工介入">
+              <option value="all">全部介入状态</option>
+              <option value="present">有介入</option>
+              <option value="none">无介入</option>
+              <option value="unknown">介入未知</option>
+            </select>
+            <select id="group-filter" aria-label="实验组别">
+              <option value="all">全部组别</option>
+              <option value="A">A 组</option>
+              <option value="B">B 组</option>
+              <option value="unknown">未知组</option>
+            </select>
+            <button type="button" class="quiet" id="clear-filters">清除筛查</button>
+          </div>
+          <p id="scope-status" class="meta" hidden></p>
+          <div class="run-columns" aria-hidden="true">
+            <span>运行编号</span><span>组别</span><span>任务结果</span><span>人工介入</span><span>失败环节</span><span>证据</span>
+          </div>
+          <div id="runs"></div>
+          <div class="pagination">
+            <span id="run-status" class="muted" role="status"></span>
+            <button type="button" class="quiet" id="previous-page">上一页</button>
+            <button type="button" class="quiet" id="next-page">下一页</button>
+          </div>
+        </section>
+      </div>
+      <section class="surface" data-pages="reports" hidden>
+        <h2>当前报告</h2>
+        <p class="meta">仅查看当前快照。历史文件由你本地保管，可通过「打开本地报告」重新载入。</p>
+        <div id="report-info"></div>
         <details id="input-details" class="input-details">
           <summary>报告输入文件</summary>
           <div id="inputs"></div>
         </details>
       </section>
+      <section class="surface" data-pages="overview datasets reports" aria-labelledby="issues-heading">
+        <div class="section-heading"><h2 id="issues-heading">批次与未归属问题</h2></div>
+        <div id="batch-issues"></div>
+      </section>
     </div>
   </main>
+  <template id="demo-scene">
+    <div class="sim-player">
+    <figure class="scene">
+      <svg viewBox="0 -26 580 242" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <defs>
+          <linearGradient id="wall" x2=".2" y2="1"><stop stop-color="#1d2833"/><stop offset="1" stop-color="#87949f"/></linearGradient>
+          <linearGradient id="steel" x2="0" y2="1"><stop stop-color="#a4b2bd"/><stop offset=".2" stop-color="white"/><stop offset=".55" stop-color="#edf1f2"/><stop offset="1" stop-color="#56626d"/></linearGradient>
+          <linearGradient id="rim"><stop stop-color="#111b24"/><stop offset=".43" stop-color="#515d68"/><stop offset="1" stop-color="#101924"/></linearGradient>
+          <pattern id="holes" width="24" height="12" patternUnits="userSpaceOnUse" patternTransform="skewX(-18)"><ellipse cx="8" cy="7" rx="1.65" ry="1" stroke="#a6afb6" fill="#273341"/></pattern>
+          <g id="joint"><circle cx="4" cy="-2" r="26" fill="#48525c"/><circle r="26" fill="url(#steel)"/><circle r="21" fill="url(#rim)"/><circle r="14" fill="#f76a24"/><circle r="10" fill="#d8490d" stroke="#ff9654"/></g>
+        </defs>
+        <path fill="url(#wall)" d="M-90 -45H670V245H-90z"/>
+        <path stroke="url(#rim)" stroke-width="10" d="M42 -45v157M238 -45v157M425 -45v157M541 -45v157"/>
+        <path fill="#263441" d="M-90 109h760v12H-90z"/><path fill="#909ba4" d="M-90 121h760v124H-90z"/><path fill="url(#holes)" d="M-90 121h760v124H-90z"/>
+        <ellipse fill="#263542" opacity=".5" cx="182" cy="185" rx="92" ry="10"/>
+        <path fill="#365997" stroke="#84abfa" stroke-width="3" d="M363 193l16-36h97l-16 36Z"/>
+        <path fill="#254580" stroke="#719ced" stroke-width="2" d="M379 157v-16h97v16M379 141l-16 36v16l16-36"/>
+        <path d="M223 192l15-32h53l-15 32Z" fill="none" stroke="white" stroke-width="2" stroke-dasharray="8 5"/>
+        <ellipse class="shadow" cy="183" rx="22" ry="4" fill="#172633" opacity=".4"/>
+        <path class="cable" fill="none" stroke="#101822" stroke-width="7"/>
+        <rect x="93" y="169" width="104" height="16" rx="6" fill="url(#rim)"/>
+        <rect x="114" y="137" width="62" height="34" fill="url(#rim)"/>
+        <rect x="114" y="165" width="62" height="4" fill="#ff702e"/>
+        <rect class="upper" y="-21" width="138" height="42" fill="url(#steel)" stroke="#737e89"/>
+        <rect class="forearm" y="-16" width="160" height="32" fill="url(#steel)" stroke="#737e89"/>
+        <use href="#joint" transform="translate(145 139) scale(1.15)"/><use class="elbow" href="#joint"/>
+        <g class="tool">
+          <rect x="-12" y="-25" width="24" height="25" fill="url(#rim)"/>
+          <use href="#joint" transform="translate(0 -25) scale(.72)"/>
+          <rect x="-28" y="-5" width="56" height="10" rx="3" fill="url(#steel)"/>
+          <path class="jaw-left" fill="#142333" d="M-8 5h8v22h-5l-3-7Z"/>
+          <path class="jaw-right" fill="#142333" d="M8 5H0v22h5l3-7Z"/>
+        </g>
+        <g class="cube">
+          <path d="M-10 0h20v20h-20Z" fill="#ff6619"/><path d="M-10 0l5-5h20l-5 5Z" fill="#ffad54"/>
+          <path d="M10 0l5-5v20l-5 5Z" fill="#bc3906"/>
+        </g>
+        <path fill="#4678cf" stroke="#92baff" stroke-width="2" d="M363 177h97l16-36v16l-16 36h-97Z"/>
+      </svg>
+      <figcaption>合成模拟 · 无原片</figcaption>
+    </figure>
+    <div class="sim-controls">
+      <button type="button" class="play primary" aria-label="播放模拟">▶</button>
+      <output class="sim-time"></output>
+      <input type="range" class="sim-frame" aria-label="模拟帧" min="0" step="1">
+      <span class="sim-duration"></span>
+    </div>
+    <div class="sim-review">
+      <div class="section-heading"><h3>模拟动作曲线</h3><div class="trace-values"></div></div>
+      <canvas width="720" height="136" aria-label="模拟高度和开度曲线，点击定位或使用模拟帧滑块"></canvas>
+      <div class="sim-steps">
+        <button type="button" class="quiet" aria-label="模拟上一帧">‹</button>
+        <span class="frame-label"></span>
+        <button type="button" class="quiet" aria-label="模拟下一帧">›</button>
+      </div>
+    </div>
+    </div>
+  </template>
 </body>
 </html>
