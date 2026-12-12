@@ -4,6 +4,8 @@ mod input;
 mod json_shape;
 mod model;
 mod stats;
+pub(crate) use input::unique_document;
+pub(crate) use model::Id as InputId;
 
 use std::path::Path;
 

@@ -162,3 +162,26 @@ test('simulation keeps fixed link lengths and stops unresolved runs before the g
   assert.ok(pose('drop', 160).cubeX < 363);
   assert.equal(pose('transfer', 160).cubeY, 161);
 });
+
+test('v1 group drill links stay in scope and missing legacy projections stay absent',()=>{
+  const [full,,partial]=JSON.parse(readFileSync(new URL('./demos.json',import.meta.url),'utf8'));
+  const load=x=>parseReport(JSON.stringify(x));
+  assert.equal(load(full).groups[0].breakdown.task_completion_rate,0.78);
+  assert.equal(load(partial).groups[0].breakdown.task_completion_rate,null);
+  assert.equal(load(partial).comparisons[0].difference_b_minus_a,null);
+  partial.comparisons[0].difference_b_minus_a=full.comparisons[0].difference_b_minus_a;
+  assert.throws(()=>load(partial),/百分点/);
+  const bad=structuredClone(full);
+  bad.groups[0].breakdown.run_ids[0]='R-002';
+  assert.throws(()=>load(bad),/分组运行/);
+  const other=structuredClone(full);
+  other.groups[1].breakdown.failure_stages.find(s=>s.stage==='transport').run_ids[0]='R-003';
+  assert.throws(()=>load(other),/分组运行/);
+  const unknown=structuredClone(full);
+  unknown.groups[0].breakdown.schema_version=2;
+  assert.throws(()=>load(unknown),/版本/);
+  delete full.comparisons[0].difference_b_minus_a;
+  for(const g of full.groups) delete g.breakdown;
+  assert.equal(load(full).groups[0].breakdown,null);
+  assert.equal(load(full).comparisons[0].difference_b_minus_a,null);
+});

@@ -3,7 +3,7 @@
 declare const bundledAuditReport: string | null;
 declare const demoAuditReports: readonly string[];
 
-(() => {
+const ReportView = (() => {
   function ui<T extends HTMLElement>(id: string): T {
     const element = document.getElementById(id);
     if (!element) throw new Error(`缺少页面控件 ${id}`);
@@ -68,6 +68,8 @@ declare const demoAuditReports: readonly string[];
   }
   let current: State | null = null;
   let activeGroup: AuditReport.Group | null = null;
+  let linkedRuns: Set<string> | null = null;
+  let linkedStage: Stage | undefined;
   let generation = 0;
   let selection: {row: AuditReport.Run; details: HTMLDetailsElement; demo: Demo.Player | null} | null = null;
   const workspace = ui("workspace");
@@ -254,7 +256,16 @@ declare const demoAuditReports: readonly string[];
     return row;
   }
 
-  function renderGroups(report: AuditReport.Report): void {
+  type Stage = AuditReport.Run["failure_stage"]["value"];
+  type Drill = (group:AuditReport.Group, failures:boolean, stage?:Stage)=>void;
+  function linkedIds(group:AuditReport.Group, failed:boolean, stage?:Stage): string[] | null {
+    const data=group.breakdown;
+    if(!data) return null;
+    if(stage) return data.failure_stages.find(item=>item.stage===stage)?.run_ids ?? [];
+    return failed ? data.failed_run_ids : data.run_ids;
+  }
+
+  function renderGroups(report: AuditReport.Report, host:HTMLElement, drill:Drill): void {
     const sections = new Map<string, {
       scope: AuditReport.Scope; comparison: AuditReport.Comparison | null; groups: AuditReport.Group[];
     }>();
@@ -267,36 +278,141 @@ declare const demoAuditReports: readonly string[];
       section.groups.push(group);
       sections.set(key, section);
     }
-
-    const cards: HTMLElement[] = [];
-    for (const { scope, comparison, groups: groupRows } of sections.values()) {
-      const card = el("div", "cohort");
-      const heading = el("div", "section-heading");
-      heading.append(el("h3", "", scopeName(scope)));
-      if (comparison?.status === "comparable") {
-        heading.append(el("span", "pill good", "可比较"));
-      } else if (comparison) {
-        heading.append(el("span", "pill note", "不可比较"));
+    const cards:HTMLElement[]=[];
+    for(const {scope,comparison,groups:rows} of sections.values()) {
+      const block=el("section","ab-block");
+      const card=el("div","cohort");
+      const heading=el("div","section-heading");
+      heading.append(el("h2","","闭爪等待时间对照"));
+      const comparable=comparison?.status==="comparable";
+      heading.append(el("span",comparable?"pill good":"pill note",
+        !comparison?"未提供判定":comparable?"可比较":"不可比较"));
+      card.append(heading,el("p","meta","批次 "+show(report.batch_id)+" · "+scopeName(scope)));
+      if(comparison?.status==="not_comparable") {
+        const reason=comparison.reason===null?"报告未提供原因":comparisonLabel.get(comparison.reason)??comparison.reason;
+        const fields=comparison.fields.map(k=>fieldLabel.get(k)??k);
+        card.append(el("p","ab-warning",reason+(fields.length?" · "+fields.join("、"):"")));
       }
-      card.append(heading);
-      if (comparison?.status === "not_comparable") {
-        const reason = comparison.reason === null ? "报告未提供原因"
-          : comparisonLabel.get(comparison.reason) ?? comparison.reason;
-        card.append(el("p", "meta", reason));
+      const panels=el("div","group-grid");
+      const conditionsPanel=el("div","cohort ab-conditions");
+      conditionsPanel.append(el("h3","","实验条件"),grid([
+        ["任务",scope.task_id],["起点",scope.start_position_id],["程序基线",scope.controller_version],
+      ]));
+      for(const group of rows) {
+        const side=el("section","ab-side");
+        side.dataset.variant=group.variant;
+        const name=groupName(group.variant);
+        const wait=group.variant==="A"?comparison?.close_wait_ms?.a:
+          group.variant==="B"?comparison?.close_wait_ms?.b:undefined;
+        const waits=Array.from(new Set(group.profiles.map(p=>p.conditions.close_wait_ms)));
+        const waitLabel=wait!==undefined?wait+" ms":waits.map(n=>n===null?"未知":n+" ms").join(" / ");
+        side.append(el("h4","",name+"　/　"+(waitLabel||"等待时间未知")));
+        const values=el("div","ab-values");
+        const metric=(label:string,n:number|null|undefined)=>{
+          const box=el("div");
+          box.append(el("strong","",n===undefined?"未提供":rate(n)),el("span","meta",label));
+          if(comparable && n!=null) box.append(bar(n,1,label));
+          return box;
+        };
+        values.append(metric("任务完成率",group.breakdown?.task_completion_rate),
+          metric("自主完成率",group.autonomous_completion_rate));
+        side.append(values,el("p","",group.completed_count+" 完成　"+group.failed_count+" 失败　"+group.result_unknown_count+" 结果未知"),
+          el("p","meta",ratio(group)+" · 已观察 "+group.observed_start_count),
+          el("p","meta","有介入 "+group.intervention_count+" · 介入未知 "+group.intervention_unknown_count));
+        if(group.unresolved_membership.length) {
+          side.append(el("p","ab-warning","归属影响分母 · "+group.unresolved_membership.join("、")));
+        }
+        const links=el("div","ab-links");
+        links.append(drillLink("筛查 "+name,()=>drill(group,false),!group.observed_start_count),
+          drillLink("查看 "+group.failed_count+" 次失败 →",()=>drill(group,true),!group.failed_count));
+        side.append(links);
+        panels.append(side);
+        const details=el("details");
+        details.append(el("summary","",name+" · 查看组内实际条件"));
+        for(const profile of group.profiles) {
+          details.append(el("p","meta","已观察 "+profile.observed_start_count+" 次"),grid(conditions(profile.conditions)));
+        }
+        if(!group.profiles.length) details.append(el("p","meta","未提供组内条件。"));
+        conditionsPanel.append(details);
       }
-      if (comparison?.fields.length) {
-        card.append(el("p", "meta", `涉及条件 · ${comparison.fields.map(k => fieldLabel.get(k) ?? k).join("、")}`));
+      card.append(panels);
+      const delta=comparison?.difference_b_minus_a;
+      if(delta) {
+        const pp=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:3,signDisplay:"exceptZero"});
+        card.append(el("p","ab-delta","B 组 − A 组　任务完成率 "+pp.format(delta.task_completion_pp)+
+          " 个百分点　·　自主完成率 "+pp.format(delta.autonomous_completion_pp)+" 个百分点"));
       }
-      if (comparison?.close_wait_ms) {
-        const { a, b } = comparison.close_wait_ms;
-        card.append(el("p", "meta", `闭爪等待时间 · A ${a} 毫秒，B ${b} 毫秒`));
+      card.append(el("p","meta","仅描述本批次的观察结果，不能据此判断失败原因。"));
+      const lower=el("div","ab-lower");
+      const dist=el("section","cohort");
+      dist.append(el("h3","","失败分布"),el("p","meta","仅含结果为失败的运行 · 按可见环节计次 · 点击次数复核"));
+      if(rows.some(g=>!g.breakdown)) dist.append(el("p","message","部分组未提供环节分布。可用新版 Rust 重新分析。"));
+      const stages=new Set(rows.flatMap(g=>g.breakdown?.failure_stages.map(s=>s.stage)??[]));
+      for(const stage of stages) {
+        const line=el("div","ab-stage");
+        line.append(el("span","",stage==="not_applicable"?"标为不适用":stageLabel[stage]));
+        const bars=el("div","ab-bars");
+        for(const group of rows) {
+          const bucket=group.breakdown?.failure_stages.find(s=>s.stage===stage);
+          if(!bucket) continue;
+          const link=drillLink("",()=>drill(group,true,stage),!bucket.count);
+          link.dataset.variant=group.variant;
+          link.dataset.stage=stage;
+          link.setAttribute("aria-label",groupName(group.variant)+" "+stageLabel[stage]+" "+bucket.count+" 次失败");
+          link.append(el("span","",group.variant==="unknown"?"未知":group.variant),
+            bar(bucket.count,report.batch.failed_count||1,stageLabel[stage]),el("b","",String(bucket.count)));
+          bars.append(link);
+        }
+        line.append(bars);
+        dist.append(line);
       }
-      const groupGrid = el("div", "group-grid");
-      for (const group of groupRows) groupGrid.append(groupCard(group));
-      if (groupRows.length > 0) card.append(groupGrid);
-      cards.push(card);
+      lower.append(dist,conditionsPanel);
+      block.append(card,lower);
+      cards.push(block);
     }
-    groups.replaceChildren(...(cards.length ? cards : [el("p", "muted", "报告中没有分组或 A/B 比较记录。")]));
+    host.replaceChildren(...(cards.length?cards:[el("p","muted","报告中没有分组或 A/B 比较记录。")]));
+  }
+
+  function bar(value:number,max:number,label:string):HTMLProgressElement {
+    const node=el("progress");
+    node.max=max;
+    node.value=value;
+    node.setAttribute("aria-label",label);
+    return node;
+  }
+  function drillLink(label:string,click:()=>void,disabled:boolean):HTMLButtonElement {
+    const node=el("button","ab-link",label);
+    node.type="button";
+    node.disabled=disabled;
+    node.onclick=click;
+    return node;
+  }
+  function taskComparison(host:HTMLElement,report:AuditReport.Report):void {
+    const chart=el("div");
+    const review=el("section","task-drill");
+    review.tabIndex=-1;
+    host.append(chart,review);
+    renderGroups(report,chart,(group,failed,stage)=>{
+      const links=linkedIds(group,failed,stage);
+      const ids=links && new Set(links);
+      const rows=report.runs.filter(row=>ids?ids.has(row.run_id):
+        scopeKey(row.conditions)===scopeKey(group) && row.conditions.variant===group.variant &&
+        (!failed || row.result.value==="failed"));
+      review.replaceChildren(el("h3","","只读复核 · "+groupName(group.variant)+" · "+
+        (stage?stageLabel[stage]:failed?"失败":"全部运行")),el("p","meta",scopeName(group)));
+      for(const row of rows) {
+        const item=el("details");
+        item.append(el("summary","",row.run_id+" · "+resultLabel[row.result.value]+" · "+stageLabel[row.failure_stage.value]));
+        item.ontoggle=()=>{
+          if(item.open && item.childElementCount===1) {
+            item.append(runBody(row,report.issues.filter(i=>i.run_id===row.run_id),undefined,true));
+          }
+        };
+        review.append(item);
+      }
+      review.focus();
+      review.scrollIntoView({block:"start"});
+    });
   }
 
   function conditions(item: AuditReport.Conditions): Array<[string, string | number | null]> {
@@ -304,30 +420,6 @@ declare const demoAuditReports: readonly string[];
       ["实验设置", item.setup_id], ["相机设置", item.camera_setup_id], ["标定", item.calibration_id],
       ["闭爪等待时间", item.close_wait_ms === null ? null : `${item.close_wait_ms} 毫秒`],
     ];
-  }
-
-  function groupCard(item: AuditReport.Group): HTMLElement {
-    const name = groupName(item.variant);
-    const card = el("div", "group-card");
-    const heading = el("div", "section-heading");
-    heading.append(el("h4", "", name), el("strong", "", rate(item.autonomous_completion_rate)));
-    card.append(heading, el("p", "meta", ratio(item)));
-    card.append(el("p", "meta",
-      `已观察 ${item.observed_start_count} · 完成 ${item.completed_count} · 失败 ${item.failed_count} · 结果未知 ${item.result_unknown_count} · 有介入 ${item.intervention_count} · 介入未知 ${item.intervention_unknown_count}`));
-    if (item.unresolved_membership.length) {
-      card.append(el("p", "meta", `归属影响分母 · ${item.unresolved_membership.join("、")}`));
-    }
-    if (item.profiles.length) {
-      const details = el("details");
-      details.append(el("summary", "", "查看组内实际条件"));
-      for (const profile of item.profiles) {
-        details.append(el("p", "meta", `该条件下已观察 ${profile.observed_start_count} 次`),
-          grid(conditions(profile.conditions)));
-      }
-      card.append(details);
-    }
-    card.append(button(`筛查 ${name}`, () => jumpToRuns("all", item)));
-    return card;
   }
 
   function clips(item: AuditReport.Evidence): HTMLElement {
@@ -346,7 +438,7 @@ declare const demoAuditReports: readonly string[];
 
   function decision(
     title: string, value: string, item: { evidence: AuditReport.Evidence[]; note: string | null; review_source: string | null },
-    run: AuditReport.Run,
+    run: AuditReport.Run, readOnly = false,
   ): HTMLElement {
     const card = el("div", "decision");
     card.append(el("h4", "", `${title} · ${value}`));
@@ -355,7 +447,7 @@ declare const demoAuditReports: readonly string[];
     if (item.evidence.length) {
       for (const evidence of item.evidence) {
         const detail = clips(evidence);
-        if (current?.source !== "demo" && ReplayPanel.canOpen(run, evidence)) {
+        if (!readOnly && current?.source !== "demo" && ReplayPanel.canOpen(run, evidence)) {
           const open = button("定位此片段", () => ReplayPanel.open(run, evidence));
           open.setAttribute("aria-controls", "replay-panel");
           detail.append(open);
@@ -563,7 +655,7 @@ declare const demoAuditReports: readonly string[];
     return details;
   }
 
-  function runBody(row: AuditReport.Run, issues: AuditReport.Issue[], details?: HTMLDetailsElement): HTMLElement {
+  function runBody(row: AuditReport.Run, issues: AuditReport.Issue[], details?: HTMLDetailsElement, readOnly = false): HTMLElement {
     const body = el("div", "run-body");
     const context = el("div", "pills");
     context.append(el("span", "pill", stateLabel[row.run_state]));
@@ -579,20 +671,20 @@ declare const demoAuditReports: readonly string[];
       ["证据复核来源", row.evidence_review_source], ["标注修订", row.annotation_revision],
       ["绑定的数据集", row.locate?.dataset_id ?? null], ["绑定的 Episode", row.locate?.episode_index ?? null],
     ]));
-    if (current?.source !== "demo" && ReplayPanel.canOpen(row)) {
+    if (!readOnly && current?.source !== "demo" && ReplayPanel.canOpen(row)) {
       const open = button("查看视频与动作", () => ReplayPanel.open(row));
       open.setAttribute("aria-controls", "replay-panel");
       body.append(open);
     }
-    if (current?.source !== "demo") {
+    if (!readOnly && current?.source !== "demo") {
       const edit = button("编辑人工标注", () => AnnotationPanel.open(row));
       edit.setAttribute("aria-controls", "annotation-panel");
       body.append(edit);
     }
     body.append(
-      decision("任务结果", resultLabel[row.result.value], row.result, row),
-      decision("人工介入", interventionLabel[row.intervention.value], row.intervention, row),
-      decision("失败环节", stageLabel[row.failure_stage.value], row.failure_stage, row),
+      decision("任务结果", resultLabel[row.result.value], row.result, row, readOnly),
+      decision("人工介入", interventionLabel[row.intervention.value], row.intervention, row, readOnly),
+      decision("失败环节", stageLabel[row.failure_stage.value], row.failure_stage, row, readOnly),
       locateDetails(row),
     );
     if (row.upstream_label !== null || row.annotation_sources.length) {
@@ -615,15 +707,20 @@ declare const demoAuditReports: readonly string[];
 
   function clearFilters(): void {
     activeGroup = null;
+    linkedRuns=null;
+    linkedStage=undefined;
     search.value = "";
     filter.value = variant.value = intervention.value = "all";
     pageNumber = 1;
   }
 
-  function jumpToRuns(value: string, group: AuditReport.Group | null = null): void {
+  function jumpToRuns(value: string, group: AuditReport.Group | null = null, stage?:Stage): void {
     clearFilters();
     if (group) {
       activeGroup = group;
+      const ids=linkedIds(group,value==="failed",stage);
+      linkedRuns=ids && new Set(ids);
+      linkedStage=stage;
       variant.value = group.variant;
       location.hash = "review";
     }
@@ -639,6 +736,7 @@ declare const demoAuditReports: readonly string[];
     const query = search.value.trim().toLowerCase();
     const group = activeGroup;
     const matches = report.runs.filter(row => {
+      if (linkedRuns && !linkedRuns.has(row.run_id)) return false;
       if (group && scopeKey(row.conditions) !== scopeKey(group)) return false;
       if (variant.value !== "all" && row.conditions.variant !== variant.value) return false;
       if (intervention.value !== "all" && row.intervention.value !== intervention.value) return false;
@@ -648,7 +746,7 @@ declare const demoAuditReports: readonly string[];
     });
     const scopeStatus = ui("scope-status");
     scopeStatus.hidden = !group;
-    scopeStatus.textContent = group ? `限定范围 · ${scopeName(group)}` : "";
+    scopeStatus.textContent = group ? `限定范围 · ${scopeName(group)}${linkedStage?" · "+stageLabel[linkedStage]:""}` : "";
     const pages = Math.ceil(matches.length / pageSize);
     pageNumber = Math.max(1, Math.min(pageNumber, pages));
     const start = (pageNumber - 1) * pageSize;
@@ -731,7 +829,7 @@ declare const demoAuditReports: readonly string[];
     sample.hidden = included === null || source === "bundled";
     AnnotationPanel.setReport(demo ? null : report);
     renderBatch(report);
-    renderGroups(report);
+    renderGroups(report,groups,(group,failed,stage)=>jumpToRuns(failed?"failed":"all",group,stage));
     renderRuns();
     renderReferences(report);
     batchIssues.replaceChildren(showIssues(outside, "报告未记录批次或未归属问题。"));
@@ -801,7 +899,11 @@ declare const demoAuditReports: readonly string[];
   demoBatch.addEventListener("change", () => showBuiltIn("demo"));
   backToDemo.addEventListener("click", () => showBuiltIn("demo"));
   sample.addEventListener("click", () => showBuiltIn("bundled"));
-  function refreshMatches(): void {
+  function refreshMatches(event:Event): void {
+    if(event.target===variant || event.target===filter) {
+      linkedRuns=null;
+      linkedStage=undefined;
+    }
     pageNumber = 1;
     renderRuns();
   }
@@ -819,4 +921,5 @@ declare const demoAuditReports: readonly string[];
     renderRuns();
   });
   showBuiltIn(included === null ? "demo" : "bundled");
+  return {taskComparison};
 })();

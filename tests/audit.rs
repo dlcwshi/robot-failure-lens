@@ -743,3 +743,58 @@ fn rejects_array_encoded_auxiliary_documents_and_preserves_explicit_raw_data() {
     assert_eq!(no_map["batch"]["start_count"], 4);
     assert!(row(&no_map, "r01")["location"].is_null());
 }
+
+#[test]
+fn breakdown_tracks_effective_failures_and_only_compares_eligible_groups() {
+    let data = rb003::dataset();
+    let (manifest, partial, labels, _) = rb003::examples();
+    let mut review = rb003::reviews(&manifest, &labels);
+    let run = |doc: &Value, proof: Option<&Value>| run_report(&data, doc, &labels, proof);
+    let complete = run(&manifest, Some(&review));
+    let a = group(&complete, "left", "A");
+    let b = group(&complete, "left", "B");
+    assert_eq!(a["breakdown"]["task_completion_rate"], 0.5);
+    assert_eq!(b["breakdown"]["task_completion_rate"], 0.5);
+    assert_eq!(b["autonomous_completion_rate"], 0.0);
+    assert_eq!(b["intervention_count"], 1);
+    assert_eq!(b["breakdown"]["run_ids"], json!(["r02", "r04"]));
+    assert_eq!(b["breakdown"]["failed_run_ids"], json!([]));
+    assert_eq!(a["breakdown"]["failed_run_ids"], json!(["r03"]));
+    assert_eq!(
+        comparison(&complete, "left")["difference_b_minus_a"],
+        json!({
+            "schema_version":1,"task_completion_pp":0.0,"autonomous_completion_pp":-50.0
+        })
+    );
+    let stages = |report: &Value, stage: &str| {
+        group(report, "left", "A")["breakdown"]["failure_stages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["stage"] == stage)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(stages(&complete, "transport")["run_ids"], json!(["r03"]));
+    let unknown = run(&partial, Some(&review));
+    assert!(comparison(&unknown, "left")["difference_b_minus_a"].is_null());
+    assert!(group(&unknown, "left", "A")["breakdown"]["task_completion_rate"].is_null());
+    assert_eq!(stages(&unknown, "transport")["count"], 1);
+    let missing = run(&manifest, None);
+    assert_eq!(
+        group(&missing, "left", "A")["breakdown"]["task_completion_rate"],
+        0.0
+    );
+    assert_eq!(stages(&missing, "transport")["count"], 0);
+    let mut other = manifest.clone();
+    other["runs"][1]["conditions"]["calibration_id"] = json!("other");
+    let blocked = run(&other, Some(&review));
+    assert_eq!(comparison(&blocked, "left")["reason"], "conditions_differ");
+    assert!(comparison(&blocked, "left")["difference_b_minus_a"].is_null());
+    assert_eq!(stages(&blocked, "transport")["count"], 1);
+    review["reviews"]["r03"]["alignment"] = json!("misaligned");
+    review["reviews"]["r03"]["judgements"]["failure_stage"]["requires_alignment"] = json!(true);
+    let misaligned = run(&manifest, Some(&review));
+    assert_eq!(stages(&misaligned, "transport")["count"], 0);
+    assert_eq!(stages(&misaligned, "unknown")["run_ids"], json!(["r03"]));
+}

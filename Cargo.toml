@@ -14,3 +14,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 mp4parse = "0.17"
 sha2 = "0.10.9"
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["rt-multi-thread","net","time","sync","macros"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio","sqlite"] }
+argon2 = "0.5"
+rand_core = { version = "0.6", features = ["getrandom"] }
+tempfile = "3"
+tower-http = {version="0.6",features=["timeout","limit"]}
+
+[target.'cfg(unix)'.dependencies]
+rustix = {version = "1", features = ["fs"]}

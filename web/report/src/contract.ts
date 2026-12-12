@@ -91,12 +91,26 @@ namespace AuditReport {
     autonomous_completed_count: uint, autonomous_completion_rate: nullable(rate),
   };
   const counts = record(countFields);
+  const stageCount = record({stage: failureStage, count: uint, run_ids: array(id)});
+  const breakdown = record({
+    schema_version:v1, task_completion_rate:nullable(rate), run_ids:array(id),
+    failed_run_ids:array(id), failure_stages:array(stageCount),
+  });
+  const percentagePoints: Read<number> = (input,path) => {
+    const value = number(input,path);
+    return Math.abs(value)<=100 ? value : invalid(path,"−100 到 100 的百分点差");
+  };
+  const difference = record({
+    schema_version:v1, task_completion_pp:percentagePoints, autonomous_completion_pp:percentagePoints,
+  });
   const group = record({
+    breakdown: optional(nullable(breakdown),null),
     ...scopeFields, variant, ...countFields,
     unresolved_membership: optional(array(id), []),
     profiles: array(record({ conditions: condition, observed_start_count: uint })),
   });
   const comparison = record({
+    difference_b_minus_a: optional(nullable(difference),null),
     ...scopeFields, status: oneOf("comparable", "not_comparable"),
     reason: optional(nullable(text), null),
     fields: optional(array(text), []),
@@ -328,6 +342,52 @@ namespace AuditReport {
     for (const item of parsed.runs) {
       if (ids.has(item.run_id)) throw new Error("报告包含重复运行编号，无法安全关联问题。");
       ids.add(item.run_id);
+    }
+    // Check link integrity before enabling navigation. Never infer a missing
+    // distribution, denominator or comparison from the displayed rows.
+    const rows = new Map(parsed.runs.map(row=>[row.run_id,row]));
+    const scope = (x:Scope)=>JSON.stringify([x.task_id,x.start_position_id,x.controller_version]);
+    const keys = new Set<string>();
+    for(const g of parsed.groups) {
+      const key = scope(g)+"/"+g.variant;
+      if(keys.has(key)) throw new Error("报告包含重复分组。");
+      keys.add(key);
+      const data=g.breakdown;
+      if(!data) continue;
+      const members=new Set(data.run_ids);
+      const failures=new Set(data.failed_run_ids);
+      const linked=new Set<string>();
+      const stages=new Set<string>();
+      const bad=()=>invalid("分组运行关联","同组且不重复的运行编号");
+      if(members.size!==data.run_ids.length || members.size!==g.observed_start_count ||
+         failures.size!==data.failed_run_ids.length || failures.size!==g.failed_count) bad();
+      for(const id of members) {
+        const row=rows.get(id);
+        if(!row || scope(row.conditions)!==scope(g) || row.conditions.variant!==g.variant) bad();
+      }
+      for(const bucket of data.failure_stages) {
+        if(stages.has(bucket.stage) || bucket.count!==bucket.run_ids.length) bad();
+        stages.add(bucket.stage);
+        for(const id of bucket.run_ids) {
+          const row=rows.get(id);
+          if(!members.has(id) || !failures.has(id) || linked.has(id) ||
+             row?.result.value!=="failed" || row.failure_stage.value!==bucket.stage) bad();
+          linked.add(id);
+        }
+      }
+      if(linked.size!==failures.size) bad();
+      if(!g.start_count && data.task_completion_rate!==null) invalid("分组完成率","未知");
+    }
+    const compared=new Set<string>();
+    for(const item of parsed.comparisons) {
+      const key=scope(item);
+      if(compared.has(key)) throw new Error("报告包含重复比较范围。");
+      compared.add(key);
+      if(item.difference_b_minus_a && (item.status!=="comparable" ||
+        !["A","B"].every(variant=>parsed.groups.some(g=>scope(g)===key && g.variant===variant &&
+          !!g.start_count && g.breakdown && g.breakdown.task_completion_rate!==null && g.autonomous_completion_rate!==null)))) {
+        invalid("百分点差","可比较且含两组指标的报告字段");
+      }
     }
     return parsed;
   }

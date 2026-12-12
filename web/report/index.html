@@ -28,7 +28,7 @@
         <a href="#compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9h5v11zM15 20V4h5v16z"/></svg>实验对比</a>
         <a href="#reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h6"/></svg>历史报告</a>
       </nav>
-      <span id="source-tag">未载入</span>
+      <span id="source-tag">未载入</span><span id="admin-tag" hidden>数据集管理</span>
     </div>
   </header>
   <main class="wrap" id="main" tabindex="-1">
@@ -38,6 +38,7 @@
         <div class="context-line"><span id="batch-id"></span><span id="load-status" role="status"></span></div>
       </div>
       <div class="header-actions">
+        <button type="button" id="library-open" class="quiet" hidden>管理数据集</button>
         <select id="demo-batch" aria-label="演示批次" hidden></select>
         <button type="button" id="restore-demo" class="quiet" hidden>返回演示</button>
         <button type="button" id="restore-sample" class="quiet" hidden>查看内置报告</button>
@@ -45,6 +46,79 @@
         <input id="report-file" type="file" accept=".json,application/json" hidden>
       </div>
     </div>
+    <section id="library" hidden aria-label="数据集管理">
+      <div class="surface" id="login-card">
+        <h2>管理员登录</h2>
+        <p class="meta">游客可继续查看演示。登录后可导入数据集并查看质检结果。</p>
+        <form id="sign-in" class="toolbar">
+          <label>管理口令<input type="password" autocomplete="current-password" required id="secret" maxlength="128"></label>
+          <button class="primary">登录</button>
+        </form>
+      </div>
+      <div id="library-content" hidden>
+        <div class="surface">
+          <div class="section-heading"><h2 id="mode"></h2><button type="button" class="quiet" id="sign-out">退出登录</button></div>
+          <div class="toolbar admin-links" role="group" aria-label="管理员工作区"><a href="#datasets">管理数据集</a><a href="#tasks">管理实验任务</a><a href="#reports">历史快照</a></div>
+        </div>
+        <section id="history-view" hidden>
+          <div class="split">
+            <section class="surface">
+              <div class="section-heading"><h2>报告列表</h2><button id="refresh-history" class="quiet">刷新</button></div>
+              <label>按批次筛选<select id="history-batch"></select></label>
+              <label>任务、数据集或快照编号<input type="search" id="history-search" placeholder="输入名称或编号"></label>
+              <div id="history-list"></div>
+            </section>
+            <section class="surface" id="history-detail" aria-label="快照详情"></section>
+          </div>
+        </section>
+        <div id="catalog-view">
+        <div class="surface">
+          <form id="import-dataset" class="toolbar">
+            <label><span id="dataset-label"></span><input id="dataset-name" maxlength="320" required></label>
+            <label id="folder-label">选择数据集目录<input type="file" id="folder" webkitdirectory multiple></label>
+            <button class="primary">导入并质检</button>
+          </form>
+          <p class="meta">仅支持 LeRobot v3.0。最多 256 个 Episode、512 个文件、128 MiB。导入后可重新打开详情核对文件。</p>
+        </div>
+        <div class="split">
+          <section class="surface"><div class="section-heading"><h2>已导入数据集</h2><button type="button" class="quiet" id="refresh-library">刷新</button></div><div id="dataset-list"></div></section>
+          <section class="surface" id="dataset-detail" aria-label="质检详情"></section>
+        </div>
+        </div>
+        <div id="tasks-view" hidden>
+          <div class="split">
+            <section class="surface">
+              <div class="section-heading"><h2>任务列表</h2><button id="new-task" type="button" class="primary">新建任务</button></div>
+              <div id="task-list"></div>
+            </section>
+            <section class="surface">
+              <h2 id="task-state">新任务</h2>
+              <p class="meta">保存仅记录计划和输入，不生成启动记录，不控制设备。修改并保存后须重新分析，旧报告留在历史快照。更换清单或标注时不会沿用原复核。</p>
+              <form id="task-editor">
+                <fieldset id="task-fields">
+                  <label>任务名称<input id="task-name" required maxlength="64"></label>
+                  <label>已导入数据集<select id="task-dataset" required></select></label>
+                  <label>启动清单内的 dataset_id<input id="task-alias" maxlength="128" placeholder="清单中的数据集标识"></label>
+                  <div class="task-waits">
+                    <label>A 组等待（ms）<input id="wait-a" required type="number" min="0" max="5000"></label>
+                    <label>B 组等待（ms）<input id="wait-b" required type="number" min="0" max="5000"></label>
+                  </div>
+                  <p class="meta">两组等待时间须不同。每份 JSON 最多 2 MiB。绑定清单时填写 dataset_id，标注和复核可选。变更已绑定的数据集前，先移除三份输入并保存。</p>
+                  <div id="task-files"></div>
+                  <div class="toolbar">
+                    <button id="save-task" class="primary">保存草稿</button>
+                    <button id="analyze-task" type="button" class="quiet">执行分析</button>
+                    <button id="show-task" type="button" class="quiet">查看报告</button>
+                  </div>
+                </fieldset>
+              </form>
+            </section>
+          </div>
+          <section id="task-result" class="surface" aria-label="任务分析结果" hidden></section>
+        </div>
+      </div>
+      <p id="library-status" class="message" role="status"></p>
+    </section>
     <p id="load-error" class="message error" role="alert" hidden></p>
     <noscript><p class="message error">查看本地报告需要启用 JavaScript。</p></noscript>
     <div id="report" hidden>
@@ -69,8 +143,7 @@
       </section>
       <section data-pages="datasets" class="split" id="dataset-page" aria-label="数据集引用" hidden></section>
       <section data-pages="tasks" class="split" id="task-page" aria-label="实验任务条件" hidden></section>
-      <section data-pages="compare" aria-labelledby="groups-heading" hidden>
-        <div class="section-heading"><h2 id="groups-heading">分组与 A/B 比较</h2></div>
+      <section data-pages="compare" aria-label="分组与 A/B 比较" hidden>
         <div id="groups"></div>
       </section>
       <div data-pages="overview review" id="workspace">

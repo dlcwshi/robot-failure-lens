@@ -107,9 +107,6 @@ main a:hover { text-decoration:underline }
 .run > summary .pill::before { content:"●"; font-size:10px; margin-right:6px }
 .cohort .section-heading { align-items:flex-start }
 .group-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr)); gap:.55rem; margin-top:.55rem }
-.group-card { min-width:0; border:1px solid var(--line); background:#f8fafb; border-radius:.45rem; padding:.65rem .75rem }
-.group-card button { margin-top:.55rem }
-.group-card strong { font-variant-numeric:tabular-nums }
 .pill { display:inline-block; border-radius:.35rem; background:#edf2f5; color:#354f60; padding:.08rem .43rem; font-size:.78rem; font-weight:650 }
 .pill.good { background:var(--teal-soft); color:#1b564d }
 .pill.note { background:#f9edd7; color:#734807 }
@@ -299,3 +296,82 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.81rem; background
   .sim-controls { gap:6px; font-size:12px }
   .sim-player .scene figcaption { font-size:10px; top:4px; right:5px }
 }
+
+/* Service-only dataset management */
+.managing :is(#report,#load-error,.context-line), .managing .header-actions > :not(#library-open),
+body:has(.managing) #source-tag { display:none }
+#admin-tag { margin-left:auto; color:#ffae84; white-space:nowrap }
+#library .toolbar { margin:16px 0; align-items:end }
+#library label { min-width:0; max-width:100%; display:grid; gap:5px }
+#library input { width:100% }
+#library .message { margin:14px 0 }
+#library .split { grid-template-columns:minmax(0,1fr) minmax(0,2fr) }
+#dataset-list { display:grid; gap:7px; margin-top:14px; grid-template-columns:minmax(0,1fr) }
+#dataset-list button { text-align:left; overflow-wrap:anywhere }
+#library .change { color:#a43d0f }
+#library[aria-busy=true] button:not(#sign-out) { opacity:.6; pointer-events:none }
+@media (max-width:780px) { #library .split { grid-template-columns:minmax(0,1fr) } }
+
+#task-fields { padding:0; border:0; margin:16px 0 0; min-width:0; display:grid; gap:12px }
+#task-fields select { width:100%; min-width:0 }
+.task-waits { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+#task-files > div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; margin-top:10px }
+#task-list { display:grid; gap:8px; margin:14px 0; grid-template-columns:minmax(0,1fr) }
+#task-list button { text-align:left; white-space:normal }
+#tasks-view { overflow-wrap:anywhere }
+#task-result { margin-top:16px }
+#task-result p { margin:10px 0 }
+#library .admin-links a { color:var(--ink); font-weight:600 }
+#library .admin-links a:hover { text-decoration:underline }
+
+/* Audit comparison projection, shared by portable and private results. */
+.ab-block { --series:#3176bd; margin:14px 0 }
+.ab-block [data-variant="B"] { --series:#ee702c }
+.ab-block [data-variant="unknown"] { --series:#717b8a }
+.ab-block .group-grid { gap:22px; margin:18px 0 }
+.ab-block .section-heading { margin-bottom:4px }
+.ab-side { min-width:0; padding:14px 18px; border:1px solid var(--line); border-radius:10px }
+.ab-side h4 { margin:0; display:flex; align-items:center; gap:9px; font-size:16px }
+.ab-side h4::before { content:""; width:10px; height:10px; border-radius:50%; background:var(--series) }
+.ab-values { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin:12px 0 16px }
+.ab-values strong { display:block; font-weight:650; line-height:1.3; font-size:clamp(22px,2.4vw,35px) }
+.ab-values progress { margin-top:8px }
+.ab-block progress { display:block; appearance:none; width:100%; height:8px; border:none; background:#edf0f4; border-radius:6px; overflow:hidden; accent-color:var(--series) }
+.ab-block progress::-webkit-progress-bar { background:#edf0f4 }
+.ab-block progress::-webkit-progress-value { background:var(--series); border-radius:6px }
+.ab-block progress::-moz-progress-bar { background:var(--series) }
+.ab-block .ab-side p { margin:5px 0 }
+.ab-block .ab-warning { color:#9d420d; margin:12px 0; font-weight:600 }
+.ab-block .ab-delta { margin:12px 0 5px; font-weight:600 }
+.ab-links { display:flex; justify-content:space-between; flex-wrap:wrap; margin-top:8px }
+.ab-link,.task-compare-link { border:0; padding:4px 0; color:var(--accent); background:transparent; font-weight:600; min-height:28px }
+.ab-link:enabled:hover,.task-compare-link:hover { text-decoration:underline }
+.ab-link:disabled { opacity:1; color:var(--muted); cursor:default }
+.ab-lower { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:16px }
+.ab-stage { display:grid; grid-template-columns:88px minmax(0,1fr); align-items:center; gap:12px; border-bottom:1px solid var(--line); padding:4px 0 }
+.ab-stage:last-child { border-bottom:none }
+.ab-bars { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(122px,100%),1fr)); gap:0 18px }
+.ab-bars button { display:grid; grid-template-columns:32px minmax(0,1fr) 32px; align-items:center; text-align:left; font-size:14px }
+.ab-bars b { text-align:right }
+.ab-conditions details,.task-drill details { padding:10px 0; border-top:1px solid var(--line) }
+.task-drill { scroll-margin-top:90px }
+.task-drill:empty, #tasks-view.comparing > .split, #tasks-view.comparing .task-compare-link { display:none }
+#tasks-view:not(.comparing) .task-chart { display:none }
+#tasks-view.comparing #task-result { background:none; padding:0; border:none; box-shadow:none }
+@media(max-width:800px) {
+  .ab-lower,.ab-block .group-grid { grid-template-columns:minmax(0,1fr); gap:10px }
+  .ab-side,.ab-block .cohort { padding:14px }
+  .ab-stage { grid-template-columns:78px minmax(0,1fr); gap:5px }
+  .ab-bars button { min-height:34px }
+}
+
+#history-view label,.recalc label { margin:12px 0 }
+#history-batch { min-width:0; max-width:100% }
+#history-list { display:grid; gap:8px; grid-template-columns:minmax(0,1fr); margin-top:16px; max-height:64vh; overflow:auto }
+#history-list button { text-align:left; white-space:normal; overflow-wrap:anywhere }
+#history-list span { display:block; margin-top:6px }
+#history-detail { overflow-wrap:anywhere; scroll-margin-top:90px }
+#history-detail p { margin:10px 0 }
+#history-detail .ab-lower { grid-template-columns:minmax(0,1fr) }
+.snapshot-result,.recalc { margin:18px 0; padding-top:18px; border-top:1px solid var(--line) }
+#tasks-view.comparing .recalc { display:none }

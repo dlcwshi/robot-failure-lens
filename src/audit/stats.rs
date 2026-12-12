@@ -19,6 +19,12 @@ pub struct Counts {
 }
 
 impl Counts {
+    fn task_completion_rate(&self) -> Option<f64> {
+        self.start_count
+            .filter(|n| *n > 0)
+            .map(|n| self.completed_count as f64 / n as f64)
+    }
+
     pub fn for_runs<'a>(runs: impl IntoIterator<Item = &'a RunReport>, complete: bool) -> Self {
         let mut counts = Self::default();
         for run in runs {
@@ -64,7 +70,7 @@ pub fn overview(batch: &Counts, runs: &[RunReport], launches: &[Launch]) -> Over
     let total = batch.start_count.filter(|n| *n > 0);
     Overview {
         schema_version: 1,
-        task_completion_rate: total.map(|n| batch.completed_count as f64 / n as f64),
+        task_completion_rate: batch.task_completion_rate(),
         trend: total.and_then(|_| completion_trend(runs, launches)),
     }
 }
@@ -170,6 +176,74 @@ pub struct Group {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unresolved_membership: Vec<Id>,
     profiles: Vec<Profile>,
+    breakdown: Breakdown,
+}
+
+#[derive(Serialize)]
+struct StageCount {
+    stage: Stage,
+    count: usize,
+    run_ids: Vec<Id>,
+}
+
+#[derive(Serialize)]
+struct Breakdown {
+    schema_version: u32,
+    task_completion_rate: Option<f64>,
+    run_ids: Vec<Id>,
+    failed_run_ids: Vec<Id>,
+    failure_stages: Vec<StageCount>,
+}
+
+impl Breakdown {
+    fn new(rows: &[&RunReport], counts: &Counts) -> Self {
+        // Only effective failed results enter the distribution. Neither the
+        // interruption flag nor a raw annotation implies a failure.
+        let failures: Vec<_> = rows
+            .iter()
+            .copied()
+            .filter(|r| r.result.value == TaskResult::Failed)
+            .collect();
+        let stages = [
+            Stage::Approach,
+            Stage::Grasp,
+            Stage::Lift,
+            Stage::Transport,
+            Stage::Place,
+            Stage::Release,
+            Stage::NotApplicable,
+            Stage::Unknown,
+        ];
+        let failure_stages = stages
+            .into_iter()
+            .map(|stage| {
+                let run_ids: Vec<_> = failures
+                    .iter()
+                    .filter(|r| r.failure_stage.value == stage)
+                    .map(|r| r.run_id.clone())
+                    .collect();
+                StageCount {
+                    stage,
+                    count: run_ids.len(),
+                    run_ids,
+                }
+            })
+            .collect();
+        Self {
+            schema_version: 1,
+            task_completion_rate: counts.task_completion_rate(),
+            run_ids: rows.iter().map(|r| r.run_id.clone()).collect(),
+            failed_run_ids: failures.iter().map(|r| r.run_id.clone()).collect(),
+            failure_stages,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Difference {
+    schema_version: u32,
+    task_completion_pp: f64,
+    autonomous_completion_pp: f64,
 }
 
 #[derive(Serialize)]
@@ -183,6 +257,7 @@ pub struct Comparison {
     fields: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     close_wait_ms: Option<WaitTimes>,
+    difference_b_minus_a: Option<Difference>,
 }
 
 #[derive(Serialize)]
@@ -242,6 +317,7 @@ pub fn summarize(
                 complete && unresolved_membership.is_empty(),
             );
             let mut profiles = BTreeMap::<Conditions, usize>::new();
+            let breakdown = Breakdown::new(&rows, &counts);
             for row in rows {
                 *profiles.entry(row.conditions.clone()).or_default() += 1;
             }
@@ -249,6 +325,7 @@ pub fn summarize(
                 key,
                 counts,
                 unresolved_membership,
+                breakdown,
                 profiles: profiles
                     .into_iter()
                     .map(|(conditions, observed_start_count)| Profile {
@@ -286,6 +363,7 @@ fn compare(scope: &Scope, sides: [Option<&Group>; 2], complete: bool) -> Compari
         reason: Some(reason),
         fields,
         close_wait_ms: None,
+        difference_b_minus_a: None,
     };
     if !complete {
         return blocked("denominator_unknown", Vec::new());
@@ -353,17 +431,33 @@ fn compare(scope: &Scope, sides: [Option<&Group>; 2], complete: bool) -> Compari
     if !differences.is_empty() {
         return blocked("conditions_differ", differences);
     }
-    let [Some(a), Some(b)] = waits.map(|values| values.first().copied().flatten()) else {
+    let [Some(wait_a), Some(wait_b)] = waits.map(|values| values.first().copied().flatten()) else {
         return blocked("conditions_unknown", vec!["close_wait_ms"]);
     };
-    if a == b {
+    if wait_a == wait_b {
         return blocked("treatment_unchanged", vec!["close_wait_ms"]);
     }
+    let (Some(task_a), Some(task_b), Some(auto_a), Some(auto_b)) = (
+        a.breakdown.task_completion_rate,
+        b.breakdown.task_completion_rate,
+        a.counts.autonomous_completion_rate,
+        b.counts.autonomous_completion_rate,
+    ) else {
+        return blocked("denominator_unknown", Vec::new());
+    };
     Comparison {
         scope: scope.clone(),
         status: "comparable",
+        difference_b_minus_a: Some(Difference {
+            schema_version: 1,
+            task_completion_pp: (task_b - task_a) * 100.0,
+            autonomous_completion_pp: (auto_b - auto_a) * 100.0,
+        }),
         reason: None,
         fields: Vec::new(),
-        close_wait_ms: Some(WaitTimes { a, b }),
+        close_wait_ms: Some(WaitTimes {
+            a: wait_a,
+            b: wait_b,
+        }),
     }
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { createHash } from "node:crypto";
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -27,7 +28,7 @@ execFileSync(process.execPath, [
   join(here, 'node_modules/typescript/bin/tsc'), '--project', join(here, 'tsconfig.json'),
   '--outFile', join(out, 'report.js'),
 ], { stdio: 'inherit' });
-for (const name of ['index.html', 'report.css']) copyFileSync(join(here, name), join(out, name));
+copyFileSync(join(here,'report.css'), join(out,'report.css'));
 // Keep the operator-supplied report separate from the read-only synthetic catalog.
 const demos = JSON.parse(readFileSync(join(here, 'demos.json'), 'utf8')).map(report => JSON.stringify(report));
 function literal(value) {
@@ -39,4 +40,13 @@ writeFileSync(join(out, 'sample.js'), [
   `const demoAuditReports = ${literal(demos)};`,
   '',
 ].join('\n'));
+// Keep the four-file layout and invalidate each resource by its final bytes.
+let html=readFileSync(join(here,'index.html'),'utf8');
+for (const name of ['report.css','sample.js','report.js']) {
+  const digest=createHash('sha256').update(readFileSync(join(out,name))).digest('hex');
+  const marker='"'+name+'"';
+  if(!html.includes(marker)) throw new Error('Missing resource '+name);
+  html=html.replace(marker,'"'+name+'?v='+digest+'"');
+}
+writeFileSync(join(out,'index.html'),html);
 console.log(join(out, 'index.html'));

@@ -98,6 +98,12 @@ impl<'de> Deserialize<'de> for Json {
     }
 }
 
+// Service bindings must be unambiguous before staging files for the CLI engine.
+pub(crate) fn unique_document(text: &str) -> Option<Value> {
+    let doc = serde_json::from_str::<Json>(text).ok()?;
+    doc.duplicates.is_empty().then_some(doc.value)
+}
+
 fn simple(value: Value) -> Json {
     Json {
         value,

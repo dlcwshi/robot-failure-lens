@@ -7,5 +7,5 @@
     "noUncheckedIndexedAccess": true,
     "noEmitOnError": true
   },
-  "files": ["src/contract.ts", "src/replay.ts", "src/annotations.ts", "src/trend.ts", "src/motion.ts", "src/demo.ts", "src/report.ts"]
+  "files": ["src/contract.ts", "src/replay.ts", "src/annotations.ts", "src/trend.ts", "src/motion.ts", "src/demo.ts", "src/report.ts", "src/tasks.ts", "src/history.ts", "src/library.ts"]
 }

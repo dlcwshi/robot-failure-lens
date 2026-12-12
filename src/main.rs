@@ -4,6 +4,7 @@ mod dataset;
 mod media;
 mod parquet_io;
 mod replay;
+mod service;
 
 use std::{
     env,
@@ -14,13 +15,16 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 
-const USAGE: &str = "Usage: robot-failure-lens locate DATASET_DIR EPISODE\n       robot-failure-lens audit MANIFEST ANNOTATIONS DATASETS [EVIDENCE_REVIEWS]\n       robot-failure-lens replay DATASET_DIR EPISODE";
+const USAGE: &str = "Usage: robot-failure-lens locate DATASET_DIR EPISODE\n       robot-failure-lens audit MANIFEST ANNOTATIONS DATASETS [EVIDENCE_REVIEWS]\n       robot-failure-lens replay DATASET_DIR EPISODE\n       robot-failure-lens passwd STORE < PASSWORD_FILE\n       robot-failure-lens serve local PORT STORE WEB IMPORT_ROOT\n       robot-failure-lens serve server PORT STORE WEB HTTPS_ORIGIN";
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if args.first().is_some_and(|s| s == "serve" || s == "passwd") {
+        return service::start(args);
     }
     if matches!(args.len(), 4 | 5) && args[0] == "audit" {
         let report = audit::run(
