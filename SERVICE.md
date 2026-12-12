@@ -53,12 +53,6 @@ printf 'passwd exit %s\n' "$result"
 两种模式均只监听 127.0.0.1。服务器在同机 Nginx 已配置证书的 HTTPS 虚拟主机中反代整个根路径，拒绝其他 Host。禁止公开存储目录、日志、备份和 Nginx 请求临时文件，勿记录请求体或认证头。反代保留浏览器的 Origin、Authorization 与 X-Lens，不要补造 Origin 或放开 CORS。
 
 ```nginx
-# Keep this location only when the previous public static build is installed.
-# Configure the server root to contain its frozen 865eefc/ directory.
-location ^~ /865eefc/ {
-    index index.html;
-    try_files $uri $uri/ =404;
-}
 location ^~ / {
     client_max_body_size 129m;
     proxy_pass http://127.0.0.1:8787;
@@ -121,6 +115,6 @@ location ^~ / {
 
 上线前备份旧程序、静态文件与私有目录。使用独立试运行目录执行上面的构建和两组临时服务测试。初始化测试凭据，先从本机回环试运行，再为正式实例单独初始化凭据并以配置的 HTTPS 源启动。程序启动时读取四个构建资源，更新程序和四文件后须重新启动服务。重启会清除登录态。
 
-保留既有 [旧版静态入口](https://robot.gravioncloud.com/865eefc/) 的四个可信公开文件及独立路径。根路径与三个静态资源均转发到服务，不能由站点原有静态扩展名缓存规则截获。HTML 中 CSS 和两份 JS URL 含各自内容的 SHA-256 查询串，不能剥离查询参数或忽略其差异。服务响应使用 `Cache-Control: no-store`。对旧代理或浏览器中仍新鲜的首页缓存，新 HTML 不能追溯失效，请清理代理旧缓存，并用带新版本查询的首页或新会话核验。
+根路径与三个静态资源均转发到服务，不能由站点原有静态扩展名缓存规则截获。HTML 中 CSS 和两份 JS URL 含各自内容的 SHA-256 查询串，不能剥离查询参数或忽略其差异。服务响应使用 `Cache-Control: no-store`。对旧代理或浏览器中仍新鲜的首页缓存，新 HTML 不能追溯失效，请清理代理旧缓存，并用带新版本查询的首页或新会话核验。
 
-验证首页、三项资源、登录、退出、游客隔离与历史读取。对照每个 URL 的 v 值和实际资源字节摘要。未登录的带正确请求头的列表请求应返回 401。若根路径返回旧 HTML 或服务 API 返回静态页，请先核对反代和缓存。旧版本路径应继续只提供静态演示。回退时一起恢复旧程序、对应构建和匹配的数据库备份，保留升级后的数据副本。
+验证首页、三项资源、登录、退出、游客隔离与历史读取。对照每个 URL 的 v 值和实际资源字节摘要。未登录的带正确请求头的列表请求应返回 401。若根路径返回旧 HTML 或服务 API 返回静态页，请先核对反代和缓存。回退时一起恢复旧程序、对应构建和匹配的数据库备份，保留升级后的数据副本。

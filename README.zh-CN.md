@@ -1,6 +1,6 @@
 # Robot Failure Lens
 
-[在线演示](https://robot.gravioncloud.com/) · [English](README.md) · [部署与运维](SERVICE.md) · [MPL-2.0](LICENSE)
+[English](README.md) · [部署与运维](SERVICE.md) · [MPL-2.0](LICENSE)
 
 Robot Failure Lens 用于检查 LeRobot v3.0 抓放实验，追溯启动、动作和视频，复核失败并比较 A/B 结果。Rust 负责校验、判定与统计，TypeScript 提供中文交互界面。工具不控制机器人。
 
@@ -14,7 +14,7 @@ Robot Failure Lens 用于检查 LeRobot v3.0 抓放实验，追溯启动、动�
 
 ## 快速开始
 
-只看演示可直接访问上方链接。要断网使用，请按[中文离线报告](#中文离线报告)构建四个文件，双击 index.html。需持久化任务与快照时按[部署说明](SERVICE.md)选择回环目录模式或 HTTPS 同源上传模式。服务安装命令、口令初始化与轮换、旧版直达入口和 API 路径均见该文档。
+请按[中文离线报告](#中文离线报告)构建四个文件，双击 `index.html` 即可离线查看合成演示。需持久化任务与快照时按[部署说明](SERVICE.md)选择回环目录模式或 HTTPS 同源上传模式。服务安装命令、口令初始化与轮换和 API 路径均见该文档。
 
 ## 定位命令
 

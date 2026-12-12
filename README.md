@@ -1,6 +1,6 @@
 # Robot Failure Lens
 
-[Live demo](https://robot.gravioncloud.com/) · [简体中文](README.zh-CN.md) · [Deployment guide (Chinese)](SERVICE.md) · [MPL-2.0](LICENSE)
+[简体中文](README.zh-CN.md) · [Deployment guide (Chinese)](SERVICE.md) · [MPL-2.0](LICENSE)
 
 Inspect LeRobot v3.0 pick-and-place experiments. Trace each launch to action rows and camera samples, review failures and compare A/B groups. Rust validates evidence and computes results. The Chinese-language TypeScript interface supports offline review and optional private storage. The tool sends no commands to a robot.
 
@@ -14,7 +14,7 @@ These screenshots show the default synthetic batch. Its outcomes and simulated m
 
 ## Quick start
 
-Try the live demo above or build the offline viewer with Node.js 20+ and npm. Run these commands from the repository root in Bash. Use an empty output directory outside the repository.
+Build the offline viewer with Node.js 20+ and npm. Run these commands from the repository root in Bash. Use an empty output directory outside the repository.
 
 ```bash
 work=$(mktemp -d)
